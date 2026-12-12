@@ -852,7 +852,12 @@ class CpanelLegacyAllocationReconciliationView(CpanelAPIView):
                 if capacity is None:
                     continue
                 own_previous = current_active_by_rig.get(str(rig.pk), Decimal("0"))
-                available = capacity["available_hashrate_ths"] + own_previous
+                available = max(
+                    Decimal("0"),
+                    capacity["sellable_hashrate_ths"]
+                    - capacity["committed_hashrate_ths"]
+                    + own_previous,
+                )
                 if available <= 0:
                     continue
                 latest_real = RigTelemetry.objects.filter(
