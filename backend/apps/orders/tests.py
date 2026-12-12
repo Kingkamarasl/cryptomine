@@ -20,7 +20,7 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import User, UserStatus
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
-from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.miners.allocations import PhysicalCapacityError
 from apps.miners.models import (
     HardwareModule, MinerRigAllocation, MinerRigAllocationStatus, MinerSku,
@@ -106,6 +106,14 @@ class OrderFixtureMixin:
             efficiency_jth=Decimal("3.5"),
             status=RigStatus.ONLINE,
             is_sellable=True,
+        )
+        RigTelemetry.objects.create(
+            rig=self.rig,
+            hashrate_ths=Decimal("1000"),
+            power_actual_w=Decimal("3500"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="rig_agent",
         )
 
         self.module = HardwareModule.objects.create(
