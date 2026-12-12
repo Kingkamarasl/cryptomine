@@ -22,6 +22,7 @@ from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, Minin
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
 from apps.miners.allocations import PhysicalCapacityError
+from apps.miners.tasks import expire_virtual_miners
 from apps.miners.models import (
     HardwareModule,
     MinerRigAllocation,
@@ -661,6 +662,25 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
             self.assertLess(remaining, datetime.timedelta(days=61))
         self.sku.refresh_from_db()
         self.assertEqual(self.sku.sold_count, 2)
+
+    def test_expired_contract_releases_active_physical_capacity(self):
+        self.client.force_authenticate(user=self.staff)
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        pay_order_with_balance(order, self.user)
+        response = self.client.post(f"/api/v1/orders/{order.pk}/fulfill/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        miner = self.user.virtual_miners.get(order=order)
+        VirtualMiner.objects.filter(pk=miner.pk).update(
+            expires_at=timezone.now() - datetime.timedelta(minutes=1)
+        )
+        result = expire_virtual_miners()
+        self.assertEqual(result["expired"], 1)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
+        miner.refresh_from_db()
+        self.assertEqual(miner.status, VirtualMinerStatus.EXPIRED)
 
     def test_fulfill_upgrade_installs_module_and_recomputes_effective(self):
         self.module.hashrate_bonus_ths = Decimal("10")
