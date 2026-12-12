@@ -18,13 +18,18 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User, UserStatus
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
-from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.miners.allocations import PhysicalCapacityError
 from apps.miners.models import (
-    HardwareModule, MinerRigAllocation, MinerRigAllocationStatus, MinerSku,
-    VirtualMiner, VirtualMinerModule, VirtualMinerStatus,
+    HardwareModule,
+    MinerRigAllocation,
+    MinerRigAllocationStatus,
+    MinerSku,
+    VirtualMiner,
+    VirtualMinerModule,
+    VirtualMinerStatus,
 )
 from apps.pricing.models import Asset
 
