@@ -200,6 +200,23 @@ class SimulateRigTests(FleetTaskFixtureMixin, TestCase):
         # last_sim_at must survive into the next tick's state.
         self.assertTrue(rig.sim_state["last_sim_at"])
 
+    def test_targeted_simulation_does_not_override_recent_real_telemetry(self):
+        rig = self.seed_state(self.make_rig(measured="100"))
+        RigTelemetry.objects.create(
+            rig=rig,
+            hashrate_ths=Decimal("195"),
+            source="rig_agent",
+            is_mining=True,
+        )
+
+        result = simulate_rig(rig_id=str(rig.pk))
+
+        self.assertEqual(result["simulated"], 0)
+        self.assertEqual(result["skipped_real"], 1)
+        self.assertFalse(RigTelemetry.objects.filter(rig=rig, source="simulator").exists())
+        rig.refresh_from_db()
+        self.assertEqual(rig.measured_hashrate_ths, Decimal("100"))
+
     def test_turbo_out_hashes_eco(self):
         eco = self.seed_state(self.make_rig(name="Eco"))
         eco.operating_mode = "eco"
