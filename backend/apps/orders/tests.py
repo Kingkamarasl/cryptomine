@@ -329,7 +329,7 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
     def test_upgrade_order(self):
         vm = VirtualMiner.objects.create(
             user=self.user, sku=self.sku, name="Ada's Miner",
-            status="active", algorithm="sha256",
+            status=VirtualMinerStatus.PROVISIONING, algorithm="sha256",
             reward_asset=self.asset, base_hashrate_ths=Decimal("100"),
             effective_hashrate_ths=Decimal("100"),
             expires_at=timezone.now() + datetime.timedelta(days=30),
@@ -691,7 +691,7 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
             sku=self.sku,
             algorithm=self.sku.algorithm,
             reward_asset=self.sku.reward_asset,
-            status=VirtualMinerStatus.ACTIVE,
+            status=VirtualMinerStatus.PROVISIONING,
             base_hashrate_ths=Decimal("100"),
             effective_hashrate_ths=Decimal("100"),
             base_power_w=Decimal("500"),
