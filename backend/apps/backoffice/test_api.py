@@ -2125,9 +2125,19 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
             Decimal("110"),
         )
         self.assertEqual(
-            MinerRigAllocation.objects.filter(rig=self.rig, status=MinerRigAllocationStatus.ACTIVE)
-            .aggregate(total=Sum("reserved_hashrate_ths"))["total"],
+            MinerRigAllocation.objects.filter(
+                miner=self.miner,
+                rig=self.rig,
+                status=MinerRigAllocationStatus.ACTIVE,
+            ).aggregate(total=Sum("reserved_hashrate_ths"))["total"],
             Decimal("90"),
+        )
+        self.assertEqual(
+            MinerRigAllocation.objects.filter(
+                rig=self.rig,
+                status=MinerRigAllocationStatus.ACTIVE,
+            ).aggregate(total=Sum("reserved_hashrate_ths"))["total"],
+            Decimal("120"),
         )
 
     def test_reassignment_to_offline_previous_rig_is_blocked_but_replacement_can_be_selected(self):
