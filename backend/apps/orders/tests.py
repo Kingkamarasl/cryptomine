@@ -21,6 +21,7 @@ from apps.accounts.models import User, UserStatus
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
 from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus
+from apps.miners.allocations import PhysicalCapacityError
 from apps.miners.models import (
     HardwareModule, MinerRigAllocation, MinerRigAllocationStatus, MinerSku,
     VirtualMiner, VirtualMinerModule, VirtualMinerStatus,
@@ -160,6 +161,39 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         self.assertEqual(Decimal(order.sku_snapshot["rental_price"]), Decimal("50"))
         self.assertIsNotNone(order.order_number)
         self.assertIsNotNone(order.idempotency_key)
+
+    def test_rental_requires_online_sellable_physical_capacity(self):
+        self.rig.status = RigStatus.OFFLINE
+        self.rig.save(update_fields=["status", "updated_at"])
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
+    def test_capacity_reservation_is_atomic_when_quantity_exceeds_fleet(self):
+        self.rig.sellable_hashrate_ths = Decimal("150")
+        self.rig.save(update_fields=["sellable_hashrate_ths", "updated_at"])
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=2)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
+    def test_legacy_active_m2m_claim_blocks_unreconciled_rig(self):
+        legacy = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm="sha256",
+            reward_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.ACTIVE,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        legacy.allocated_rigs.add(self.rig)
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
 
     def test_create_order_is_idempotent_on_replay(self):
         first, created = create_order(
@@ -335,6 +369,8 @@ class OrderPaymentTests(OrderFixtureMixin, APITestCase):
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.PAID)
         self.assertIsNotNone(order.paid_at)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RESERVED)
         self.assertEqual(self._balance(), before - Decimal("50"))
         self.assertEqual(self._revenue(), Decimal("50"))
 
