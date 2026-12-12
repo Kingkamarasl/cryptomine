@@ -937,13 +937,42 @@ class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
         if miner is None:
             return Response({"detail": "Miner not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        previous_allocations = list(
+            MinerRigAllocation.objects.filter(
+                miner=miner,
+                status=MinerRigAllocationStatus.ACTIVE,
+            ).select_related("rig__facility").order_by("rig__facility__code", "rig__name")
+        )
+        previous_by_rig = {
+            str(row.rig_id): Decimal("0") for row in previous_allocations
+        }
+        for row in previous_allocations:
+            previous_by_rig[str(row.rig_id)] += Decimal(row.reserved_hashrate_ths)
+        previous_rigs = {
+            str(rig.pk): rig
+            for rig in miner.allocated_rigs.select_related("facility").all()
+        }
+        for row in previous_allocations:
+            previous_rigs[str(row.rig_id)] = row.rig
+        before_mapping = [
+            {
+                "rig_id": rig_id,
+                "rig_name": rig.name,
+                "serial_number": rig.serial_number,
+                "hashrate_ths": str(
+                    previous_by_rig.get(rig_id)
+                    or Decimal(miner.effective_hashrate_ths)
+                ),
+                "conservative_legacy_claim": rig_id not in previous_by_rig,
+            }
+            for rig_id, rig in previous_rigs.items()
+        ]
         before = {
             "status": miner.status,
             "effective_hashrate_ths": str(miner.effective_hashrate_ths),
-            "allocated_rigs": [],
-            "active_allocations": [],
+            "physical_allocations": before_mapping,
         }
-        allocations = reconcile_legacy_miner_backing(
+        allocations, released_allocations = reconcile_legacy_miner_backing(
             miner.pk,
             [
                 {
@@ -952,6 +981,7 @@ class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
                 }
                 for item in data["allocations"]
             ],
+            reason=data["reason"],
         )
         miner.refresh_from_db()
         allocation_state = [
@@ -963,12 +993,23 @@ class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
             }
             for item in allocations
         ]
+        released_state = [
+            {
+                "allocation_id": str(item.pk),
+                "rig_id": str(item.rig_id),
+                "rig_name": item.rig.name,
+                "hashrate_ths": str(item.reserved_hashrate_ths),
+            }
+            for item in released_allocations
+        ]
         MinerEvent.objects.create(
             miner=miner,
             event_type=MinerEventType.RIG_REALLOCATED,
-            description="Legacy contract reconciled to verified physical rig capacity.",
+            description="Physical backing was reviewed and updated by the fleet operations team.",
             data={
                 "action": "legacy_allocation_reconciled",
+                "previous_allocations": before_mapping,
+                "released_allocation_rows": released_state,
                 "allocations": allocation_state,
                 "reason": data["reason"],
             },
@@ -987,7 +1028,8 @@ class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
             after={
                 "status": miner.status,
                 "effective_hashrate_ths": str(miner.effective_hashrate_ths),
-                "allocations": allocation_state,
+                "physical_allocations": allocation_state,
+                "released_allocation_rows": released_state,
             },
             reason=data["reason"],
         )
