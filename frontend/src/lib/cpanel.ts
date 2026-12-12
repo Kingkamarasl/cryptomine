@@ -485,6 +485,16 @@ export interface CpanelRig {
   updated_at: string
 }
 
+export interface LegacyAllocationCurrentRig {
+  id: string
+  name: string
+  serial_number: string
+  facility_code: string
+  status: string
+  allocated_hashrate_ths: string
+  conservative_legacy_claim: boolean
+}
+
 export interface LegacyAllocationMiner {
   id: string
   user_email: string
@@ -495,6 +505,7 @@ export interface LegacyAllocationMiner {
   effective_hashrate_ths: string
   expires_at: string | null
   created_at: string
+  current_rigs: LegacyAllocationCurrentRig[]
 }
 
 export interface LegacyAllocationRigCandidate {
