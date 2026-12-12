@@ -232,8 +232,11 @@ def reconcile_legacy_miner_backing(
             raise PhysicalCapacityError(
                 f"Rig {rig.name} is not eligible: it must be online, in an operational facility, outside maintenance, and reporting fresh real collector telemetry."
             )
-        available_to_this_contract = (
-            snapshot["available_hashrate_ths"] + previous_by_rig.get(rig_id, Decimal("0"))
+        available_to_this_contract = max(
+            Decimal("0"),
+            snapshot["sellable_hashrate_ths"]
+            - snapshot["committed_hashrate_ths"]
+            + previous_by_rig.get(rig_id, Decimal("0")),
         )
         if amount > available_to_this_contract:
             raise PhysicalCapacityError(
