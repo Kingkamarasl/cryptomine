@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 
 from apps.accrual.models import AccrualEpoch
 from apps.backoffice.models import PlatformAnnouncement, PlatformSetting, StaffAction
-from apps.fleet.models import Facility, MiningRig, RigStatus
+from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.kyc.models import (
     CaseStatus,
     DocumentStatus,
@@ -16,7 +16,15 @@ from apps.kyc.models import (
     IdentityDocument,
     VerificationCase,
 )
-from apps.miners.models import MinerEvent, MinerEventType, MinerSku, VirtualMiner, VirtualMinerStatus
+from apps.miners.models import (
+    MinerEvent,
+    MinerEventType,
+    MinerRigAllocation,
+    MinerRigAllocationStatus,
+    MinerSku,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
 from apps.pricing.models import Asset
 
 User = get_user_model()
@@ -1735,3 +1743,262 @@ class CpanelRigApiTests(APITestCase):
         self.assertTrue(StaffAction.objects.filter(
             action="rig.fault_clear", target_id=str(self.rig.pk)
         ).exists())
+
+
+
+class CpanelLegacyAllocationReconciliationTests(APITestCase):
+    """Manual, audited backing assignment for existing unlinked contracts."""
+
+    def setUp(self):
+        self.customer = User.objects.create_user(email="legacy-customer@example.com", password=PASSWORD)
+        self.staff = User.objects.create_user(
+            email="legacy-fleet-staff@example.com",
+            password=PASSWORD,
+            is_staff=True,
+            mfa_enabled=True,
+        )
+        self.no_mfa = User.objects.create_user(
+            email="legacy-no-mfa@example.com",
+            password=PASSWORD,
+            is_staff=True,
+            mfa_enabled=False,
+        )
+        self.asset = Asset.objects.get(slug="bitcoin-btc")
+        self.sku = MinerSku.objects.create(
+            name="Legacy SHA256 Contract",
+            slug="legacy-sha256-contract",
+            algorithm="sha256",
+            reward_asset=self.asset,
+            rental_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            base_power_w=Decimal("3000"),
+            rental_price=Decimal("10"),
+        )
+        self.miner = VirtualMiner.objects.create(
+            user=self.customer,
+            sku=self.sku,
+            name="Legacy customer miner",
+            algorithm="sha256",
+            reward_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.ACTIVE,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        self.facility = Facility.objects.create(
+            name="Legacy Allocation Facility",
+            code="LEG-01",
+            country="IS",
+            status=FacilityStatus.OPERATIONAL,
+        )
+        self.rig = self.make_rig(
+            name="Legacy Rig A",
+            serial_number="LEG-RIG-A",
+            sellable="120",
+            measured="120",
+        )
+        self.list_url = "/api/v1/backoffice/cpanel/allocations/reconciliation/"
+        self.detail_url = f"{self.list_url}{self.miner.pk}/"
+
+    def make_rig(self, *, name, serial_number, sellable, measured, algorithm="sha256", status_value=RigStatus.ONLINE):
+        rig = MiningRig.objects.create(
+            facility=self.facility,
+            name=name,
+            serial_number=serial_number,
+            make="Test",
+            model="SHA256 ASIC",
+            algorithm=algorithm,
+            nominal_hashrate_ths=Decimal(measured),
+            measured_hashrate_ths=Decimal(measured),
+            sellable_hashrate_ths=Decimal(sellable),
+            power_draw_w=Decimal("3000"),
+            efficiency_jth=Decimal("3"),
+            status=status_value,
+            is_sellable=True,
+        )
+        RigTelemetry.objects.create(
+            rig=rig,
+            hashrate_ths=Decimal(measured),
+            power_actual_w=Decimal("3000"),
+            uptime_seconds=900,
+            is_mining=True,
+            source="rig_agent",
+        )
+        return rig
+
+    def test_staff_can_list_unbacked_contract_and_fresh_eligible_rigs(self):
+        self.client.force_authenticate(self.staff)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(len(response.data["unbacked_miners"]), 1)
+        self.assertEqual(response.data["unbacked_miners"][0]["id"], str(self.miner.pk))
+
+        candidates = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
+        self.assertEqual(candidates.status_code, 200, candidates.content)
+        self.assertEqual(len(candidates.data["eligible_rigs"]), 1)
+        self.assertEqual(candidates.data["eligible_rigs"][0]["id"], str(self.rig.pk))
+        self.assertEqual(
+            Decimal(candidates.data["eligible_rigs"][0]["available_hashrate_ths"]),
+            Decimal("120"),
+        )
+
+    def test_reconciliation_supports_multiple_rigs_and_writes_audit_and_timeline(self):
+        second = self.make_rig(
+            name="Legacy Rig B",
+            serial_number="LEG-RIG-B",
+            sellable="50",
+            measured="50",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [
+                    {"rig_id": str(self.rig.pk), "hashrate_ths": "60"},
+                    {"rig_id": str(second.pk), "hashrate_ths": "40"},
+                ],
+                "reason": "Verified physical serial numbers and collector feeds",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
+        self.miner.refresh_from_db()
+        self.assertEqual(self.miner.status, VirtualMinerStatus.ACTIVE)
+        self.assertEqual(self.miner.effective_hashrate_ths, Decimal("100"))
+        self.assertEqual(set(self.miner.allocated_rigs.values_list("pk", flat=True)), {self.rig.pk, second.pk})
+        allocations = list(MinerRigAllocation.objects.filter(miner=self.miner, status=MinerRigAllocationStatus.ACTIVE))
+        self.assertEqual(len(allocations), 2)
+        self.assertEqual(
+            sum((row.reserved_hashrate_ths for row in allocations), Decimal("0")),
+            Decimal("100"),
+        )
+        self.assertTrue(MinerEvent.objects.filter(
+            miner=self.miner,
+            event_type=MinerEventType.RIG_REALLOCATED,
+            actor=self.staff,
+        ).exists())
+        audit_row = StaffAction.objects.get(
+            action="miner.physical_allocation_reconciled",
+            target_id=str(self.miner.pk),
+        )
+        self.assertEqual(audit_row.actor, self.staff)
+        self.assertEqual(audit_row.target_user, self.customer)
+        self.assertEqual(audit_row.reason, "Verified physical serial numbers and collector feeds")
+
+        remaining = self.client.get(self.list_url)
+        self.assertEqual(remaining.status_code, 200)
+        self.assertEqual(remaining.data["unbacked_miners"], [])
+
+    def test_reconciliation_requires_exact_hashrate_and_is_atomic(self):
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "99"}],
+                "reason": "Attempted incomplete mapping",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
+        self.assertFalse(self.miner.allocated_rigs.exists())
+        self.assertFalse(StaffAction.objects.filter(action="miner.physical_allocation_reconciled").exists())
+
+    def test_reconciliation_rejects_mismatched_algorithm_or_insufficient_capacity(self):
+        other_algorithm = self.make_rig(
+            name="Scrypt Rig",
+            serial_number="LEG-RIG-SCRYPT",
+            sellable="200",
+            measured="200",
+            algorithm="scrypt",
+        )
+        self.client.force_authenticate(self.staff)
+        mismatch = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(other_algorithm.pk), "hashrate_ths": "100"}],
+                "reason": "Wrong algorithm test",
+            },
+            format="json",
+        )
+        self.assertEqual(mismatch.status_code, 409, mismatch.content)
+        too_much = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "130"}],
+                "reason": "Above capacity test",
+            },
+            format="json",
+        )
+        self.assertEqual(too_much.status_code, 409, too_much.content)
+        self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
+
+    def test_simulator_only_and_stale_telemetry_are_not_reconciliation_candidates(self):
+        RigTelemetry.objects.filter(rig=self.rig).delete()
+        RigTelemetry.objects.create(
+            rig=self.rig,
+            recorded_at=timezone.now() - timedelta(minutes=16),
+            hashrate_ths=Decimal("120"),
+            power_actual_w=Decimal("3000"),
+            uptime_seconds=900,
+            is_mining=True,
+            source="simulator",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["eligible_rigs"], [])
+
+    def test_maintenance_and_offline_rigs_are_not_candidates(self):
+        MaintenanceWindow.objects.create(
+            rig=self.rig,
+            reason="Scheduled maintenance",
+            category="planned",
+            started_at=timezone.now() - timedelta(minutes=1),
+        )
+        offline = self.make_rig(
+            name="Offline Rig",
+            serial_number="LEG-RIG-OFFLINE",
+            sellable="200",
+            measured="200",
+            status_value=RigStatus.OFFLINE,
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["eligible_rigs"], [])
+
+    def test_ambiguous_existing_rig_links_are_not_offered_for_simple_reconciliation(self):
+        self.miner.allocated_rigs.add(self.rig)
+        self.client.force_authenticate(self.staff)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["unbacked_miners"], [])
+        self.assertEqual(response.data["manual_review_required"], 1)
+
+        post = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "100"}],
+                "reason": "Should not create duplicate mapping",
+            },
+            format="json",
+        )
+        self.assertEqual(post.status_code, 409, post.content)
+        self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
+
+    def test_staff_without_mfa_cannot_apply_reconciliation(self):
+        self.client.force_authenticate(self.no_mfa)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "100"}],
+                "reason": "No MFA test",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
+
