@@ -620,3 +620,19 @@ class CpanelLegacyAllocationReconcileSerializer(serializers.Serializer):
         if len(rig_ids) != len(set(rig_ids)):
             raise serializers.ValidationError({"allocations": "A physical rig can appear only once."})
         return attrs
+
+
+
+class CpanelLegacyAllocationResultItemSerializer(serializers.Serializer):
+    allocation_id = serializers.UUIDField()
+    rig_id = serializers.UUIDField()
+    rig_name = serializers.CharField()
+    hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+
+
+class CpanelLegacyAllocationResultSerializer(serializers.Serializer):
+    miner_id = serializers.UUIDField()
+    status = serializers.CharField()
+    effective_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    allocated_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    allocations = CpanelLegacyAllocationResultItemSerializer(many=True)
