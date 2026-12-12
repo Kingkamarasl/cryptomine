@@ -32,7 +32,7 @@ from apps.common.platform_settings import invalidate_platform_setting
 from apps.fleet.models import Facility, MiningRig
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
-from apps.miners.allocations import release_miner_allocations
+from apps.miners.allocations import miner_has_complete_physical_backing, release_miner_allocations
 from apps.miners.models import MinerEvent, MinerEventType, MinerSku, VirtualMiner, VirtualMinerStatus
 from apps.wallets.fystack import effective_fystack_config
 from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookEvent, Withdrawal, WithdrawalStatus
@@ -747,6 +747,17 @@ class CpanelMinerDetailView(CpanelAPIView):
 
         before = _miner_audit_state(miner)
         status_changed = "status" in data and data["status"] != miner.status
+        if data.get("status") == VirtualMinerStatus.ACTIVE and not miner_has_complete_physical_backing(miner):
+            return Response(
+                {
+                    "error": {
+                        "code": "physical_capacity_required",
+                        "message": "A miner can only be activated when its full hashrate is backed by healthy physical rigs with fresh real telemetry.",
+                        "details": {},
+                    }
+                },
+                status=409,
+            )
         update_fields = set(data)
         for field, value in data.items():
             setattr(miner, field, value)
