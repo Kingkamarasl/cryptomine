@@ -1273,7 +1273,6 @@ class CpanelPhysicalAllocationLedgerView(CpanelAPIView):
                 | Q(rig__facility__name__icontains=search)
                 | Q(miner__name__icontains=search)
                 | Q(miner__user__email__icontains=search)
-                | Q(order_id__icontains=search)
             )
 
         paginator = CpanelPagination()
