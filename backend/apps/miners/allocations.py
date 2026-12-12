@@ -204,7 +204,7 @@ def reconcile_legacy_miner_backing(
     # M2M-only legacy links have no authoritative allocation row. They are
     # exposed to staff as conservative full-contract claims, but are not added
     # back here because snapshot() never subtracted them from capacity totals.
-    linked_rig_ids = set(str(value) for value in miner.allocated_rigs.values_list("pk", flat=True))
+    linked_rig_ids = {str(value) for value in miner.allocated_rigs.values_list("pk", flat=True)}
 
     lock_ids = seen_rigs | set(previous_by_rig) | linked_rig_ids
     rigs = list(
