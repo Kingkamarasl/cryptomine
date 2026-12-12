@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Django
+*.log
+local_settings.py
+backend/schema.yml
+db.sqlite3
+db.sqlite3-journal
+media/
+staticfiles/
+backend/.pytest_cache/
+backend/.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets - never commit
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+backend/config/settings/secret.py
+
+# KYC / custody material must never land in the repo or in git history
+backend/media/kyc/
+backend/media/identity/
+backend/media/wallets/
+# Test-run KYC uploads (MEDIA_ROOT = backend/test-media in test settings):
+# 1,000+ document/selfie images that must never be committed.
+backend/test-media/
+
+# Test artifacts
+frontend/test-results/
+frontend/playwright-report/
+.qwen/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Docker / infra
+docker-compose.override.yml
+infra/volumes/
+postgres-data/
+redis-data/

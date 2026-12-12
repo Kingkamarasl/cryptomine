@@ -1,0 +1,360 @@
+<style>
+  .sr { --bg:#070b14; --s1:#0d1320; --s2:#141c2e; --bd:#232f45; --bd2:#31405c;
+        --tx:#e8edf7; --tx2:#9aa8c0; --tx3:#64748b; --ac:#34d399; --in:#38bdf8;
+        --wa:#fbbf24; --da:#f87171;
+        font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+        background:var(--bg); color:var(--tx); line-height:1.55; font-size:15px;
+        padding:clamp(16px,3vw,40px); }
+  .sr * { box-sizing:border-box; }
+  .sr h1 { font-size:clamp(24px,4vw,34px); margin:0 0 6px; letter-spacing:-.5px; }
+  .sr h2 { font-size:19px; margin:0 0 4px; letter-spacing:-.2px; }
+  .sr h3 { font-size:13px; margin:0 0 8px; text-transform:uppercase;
+           letter-spacing:.08em; color:var(--tx3); font-weight:600; }
+  .sr p { margin:0 0 10px; color:var(--tx2); }
+  .sr .wrap { max-width:1180px; margin:0 auto; }
+  .sr .lead { color:var(--tx2); max-width:78ch; font-size:15.5px; }
+  .sr .meta { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 30px; }
+  .sr .pill { border:1px solid var(--bd2); background:var(--s2); border-radius:999px;
+              padding:4px 12px; font-size:12.5px; color:var(--tx2); }
+  .sr .pill b { color:var(--ac); font-weight:600; }
+  .sr section { border-top:1px solid var(--bd); padding:30px 0; }
+  .sr .card { background:var(--s1); border:1px solid var(--bd); border-radius:14px; padding:18px; }
+  .sr .grid { display:grid; gap:14px; }
+  .sr .g2 { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+  .sr .g3 { grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); }
+  .sr table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  .sr th { text-align:left; font-weight:600; color:var(--tx3); font-size:11.5px;
+           text-transform:uppercase; letter-spacing:.06em; padding:8px 12px 8px 0;
+           border-bottom:1px solid var(--bd2); white-space:nowrap; }
+  .sr td { padding:10px 12px 10px 0; border-bottom:1px solid var(--bd);
+           color:var(--tx2); vertical-align:top; }
+  .sr td.k { color:var(--tx); font-weight:500; }
+  .sr .scroll { overflow-x:auto; }
+  .sr code { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+             font-size:12.5px; background:var(--s2); border:1px solid var(--bd);
+             border-radius:5px; padding:1px 5px; color:var(--in); }
+  .sr ul { margin:0; padding-left:18px; color:var(--tx2); font-size:13.5px; }
+  .sr li { margin-bottom:4px; }
+  .sr .app { border-left:3px solid var(--bd2); padding-left:14px; }
+  .sr .app.ledger { border-left-color:var(--ac); }
+  .sr .app.accrual { border-left-color:var(--wa); }
+  .sr .app.fleet { border-left-color:var(--in); }
+  .sr .app.kyc { border-left-color:var(--da); }
+  .sr .tag { display:inline-block; font-size:11px; border-radius:5px; padding:1px 7px;
+             margin-right:4px; border:1px solid; }
+  .sr .t-ac { color:var(--ac); border-color:rgba(52,211,153,.35); background:rgba(16,185,129,.1); }
+  .sr .t-in { color:var(--in); border-color:rgba(56,189,248,.35); background:rgba(14,165,233,.1); }
+  .sr .t-wa { color:var(--wa); border-color:rgba(251,191,36,.35); background:rgba(245,158,11,.1); }
+  .sr .t-da { color:var(--da); border-color:rgba(248,113,113,.35); background:rgba(239,68,68,.1); }
+  .sr .flow { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; }
+  .sr .step { flex:1 1 150px; min-width:150px; background:var(--s2);
+              border:1px solid var(--bd); border-radius:10px; padding:12px; }
+  .sr .step b { display:block; color:var(--tx); font-size:13.5px; margin-bottom:4px; }
+  .sr .step span { font-size:12px; color:var(--tx3); }
+  .sr .arrow { align-self:center; color:var(--bd2); font-size:18px; flex:0 0 auto; }
+  .sr .note { border-left:3px solid var(--wa); background:rgba(245,158,11,.07);
+              padding:12px 14px; border-radius:0 8px 8px 0; font-size:13.5px; color:var(--tx2); }
+  .sr .note b { color:var(--wa); }
+  .sr .ok { border-left-color:var(--ac); background:rgba(16,185,129,.07); }
+  .sr .ok b { color:var(--ac); }
+  .sr footer { border-top:1px solid var(--bd); padding-top:20px; margin-top:10px;
+               color:var(--tx3); font-size:12.5px; }
+  .sr .num { font-variant-numeric:tabular-nums; }
+</style>
+
+<div class="sr"><div class="wrap">
+
+<h1>CryptoMine — data model review</h1>
+<p class="lead">
+  Milestone 1 deliverable. The schema for a virtual-miner rental platform backed by a
+  self-operated fleet, EU/UK jurisdiction, Fystack MPC custody, and a manual KYC review
+  queue. This page exists so the model can be reviewed as a whole before any business
+  logic is written on top of it.
+</p>
+
+<div class="meta">
+  <span class="pill"><b>64</b> models · 10 apps</span>
+  <span class="pill"><b>71</b> tests passing</span>
+  <span class="pill"><b>5</b> DB-enforced invariants</span>
+  <span class="pill">Django 5.2 · Python 3.13</span>
+  <span class="pill">React 19 · Vite 8 · TS</span>
+  <span class="pill">ruff clean · <code>manage.py check</code> clean</span>
+</div>
+
+<section>
+  <h2>1 · Invariants enforced in the database</h2>
+  <p>
+    Application code can crash mid-transaction and webhooks redeliver. Anything that must
+    never break is therefore a <code>CHECK</code> or <code>UNIQUE</code> constraint, not an
+    <code>if</code> statement — and each one has a test asserting that the database rejects
+    the violation.
+  </p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Invariant</th><th>Constraint</th><th>Why it cannot be application-level</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="k">An entry nets to zero, per asset</td>
+        <td><code>assert_balanced()</code> in <code>post()</code>, in a transaction</td>
+        <td>Balancing BTC against ETH would otherwise pass a naive row-sum check while leaving both books wrong.</td>
+      </tr>
+      <tr>
+        <td class="k">Customer balance never negative</td>
+        <td><code>non_negative_balance_when_enforced</code></td>
+        <td>Two concurrent withdrawals must not both pass a balance read. Optimistic <code>version</code> lock plus the CHECK.</td>
+      </tr>
+      <tr>
+        <td class="k">A deposit is never credited twice</td>
+        <td><code>uniq_deposit_txout</code>, <code>idempotency_key</code> unique</td>
+        <td>Fystack redelivers webhooks and Celery retries tasks. Both look identical to the server.</td>
+      </tr>
+      <tr>
+        <td class="k">Never distribute more than was mined</td>
+        <td><code>epoch_never_over_distributes</code>, <code>pool_never_over_distributes</code></td>
+        <td>This is the line between a hardware rental business and an unfunded promise.</td>
+      </tr>
+      <tr>
+        <td class="k">No biometric template is ever stored</td>
+        <td><code>never_store_biometric_template</code></td>
+        <td>GDPR Art. 9 special-category data. Storing the outcome is defensible; storing the template is not.</td>
+      </tr>
+      <tr>
+        <td class="k">Staff cannot approve their own action</td>
+        <td><code>staff_action_approver_differs_from_actor</code></td>
+        <td>Dual authorisation on anything moving customer money is meaningless if one person can do both halves.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>2 · Money flow</h2>
+  <p>Every arrow below is a balanced journal entry. There is no code path that sets a balance directly.</p>
+  <div class="flow">
+    <div class="step"><b>On-chain deposit</b><span>Fystack webhook / poll, confirmation-gated</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Escrow → customer liability</b><span>Debit treasury, credit user account</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Order</b><span>Rental, upgrade or renewal — price snapshotted</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>VirtualMiner</b><span>Contracted TH/s drawn from fleet capacity</span></div>
+  </div>
+  <div class="flow" style="margin-top:10px">
+    <div class="step"><b>Pool payout</b><span>Coins the fleet actually mined</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Epoch close</b><span>− pool fee − metered electricity − platform fee</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Pro-rata split</b><span>by hashrate × seconds active</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>UserAccrual → ledger</b><span>One entry per miner per epoch</span></div>
+  </div>
+  <div class="note" style="margin-top:14px">
+    <b>If the fleet underperforms:</b> a <code>ShortfallEvent</code> is written with expected
+    vs. actual, the cause, affected customer count, resolution and disclosure text. It cannot
+    be deleted. Funding the gap from new deposits instead is the mechanism of a Ponzi, so the
+    schema makes that choice visible rather than easy.
+  </div>
+</section>
+
+<section>
+  <h2>3 · Entity map</h2>
+  <p>Sixty-four models. Grouped by app, with the load-bearing fields only.</p>
+
+  <div class="grid g2">
+
+    <div class="card app ledger">
+      <h3>ledger — 5 models <span class="tag t-ac">source of truth</span></h3>
+      <ul>
+        <li><b>Account</b> — code, type, owner, asset, normal_balance, balance_cached, enforce_non_negative, version</li>
+        <li><b>JournalEntry</b> — entry_type, status, idempotency_key, reference, eur_value, reversal_of</li>
+        <li><b>EntryLine</b> — account, asset, signed amount, running_balance_after</li>
+        <li><b>TrialBalance</b> — daily proof the books balance</li>
+        <li><b>ReconciliationRun</b> — internal ledger vs. Fystack-reported balances</li>
+      </ul>
+      <p style="font-size:12.5px;margin-top:10px">
+        Account codes use the asset <em>slug</em>, never the symbol — <code>USDT</code> exists on
+        both Ethereum and Tron and those balances are not fungible without a bridge.
+      </p>
+    </div>
+
+    <div class="card app accrual">
+      <h3>accrual — 7 models <span class="tag t-wa">reward distribution</span></h3>
+      <ul>
+        <li><b>AccrualEpoch</b> — fleet inputs, gross payout, costs, distributable, hashrate-seconds total</li>
+        <li><b>EpochRewardPool</b> — per-asset ceiling within an epoch</li>
+        <li><b>UserAccrual</b> — share, gross, electricity, fees, net, full calculation trace</li>
+        <li><b>ShortfallEvent</b> — expected vs. actual, cause, resolution, disclosure</li>
+        <li><b>RewardProjection</b> — estimate from realised history, with min/max range and confidence</li>
+        <li><b>AccrualRun</b> — per-attempt settlement log</li>
+        <li><b>EarningsDailySummary</b> — rebuildable dashboard aggregate</li>
+      </ul>
+    </div>
+
+    <div class="card app fleet">
+      <h3>fleet — 10 models <span class="tag t-in">real hardware</span></h3>
+      <ul>
+        <li><b>Facility</b> — capacity kW, cooling, PUE</li>
+        <li><b>MiningRig</b> — nominal vs. measured TH/s, J/TH, sellable headroom</li>
+        <li><b>MiningPool</b>, <b>RigAssignment</b> — historical, so past epochs stay attributable</li>
+        <li><b>RigTelemetry</b> — append-only evidence for disputes</li>
+        <li><b>PoolPayout</b> — the real money in; bounds distribution</li>
+        <li><b>ElectricityTariff</b> — period-scoped, so history is reproducible</li>
+        <li><b>NetworkDifficulty</b> — difficulty + block reward series</li>
+        <li><b>FleetCapacitySnapshot</b> — total / sellable / sold; the oversell guard reads this</li>
+        <li><b>MaintenanceWindow</b> — downtime cause, customer-impacting flag</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>miners — 5 models</h3>
+      <ul>
+        <li><b>MinerSku</b> — hashrate, price, term, reward_mode, fees, supply cap, tier gate</li>
+        <li><b>HardwareModule</b> — GPU/RAM/PSU/cooling/hashboard; hashrate bonus <em>and</em> power delta, prerequisites, per-miner cap</li>
+        <li><b>VirtualMiner</b> — base + bonus = effective TH/s, term, lifetime totals, rig allocation</li>
+        <li><b>VirtualMinerModule</b> — installed, with the effect snapshotted at install time</li>
+        <li><b>MinerEvent</b> — customer-visible timeline</li>
+      </ul>
+      <p style="font-size:12.5px;margin-top:10px">
+        Upgrades consume fleet capacity and add power draw. A free hashrate multiplier would
+        let the platform sell capacity it does not have.
+      </p>
+    </div>
+
+    <div class="card app kyc">
+      <h3>kyc — 8 models <span class="tag t-da">CDD / GDPR</span></h3>
+      <ul>
+        <li><b>VerificationCase</b> — tier, status machine, reviewer, SLA, risk level, PEP, EDD</li>
+        <li><b>IdentityDocument</b> — encrypted number + hash for duplicate detection, retention_until, legal_hold, purge evidence</li>
+        <li><b>LivenessCheck</b> — scores and outcome only; template storage DB-blocked</li>
+        <li><b>SanctionsScreen</b> — one row per run, with list version</li>
+        <li><b>SourceOfFunds</b> — enhanced due diligence</li>
+        <li><b>ReviewAction</b> — append-only trail of every human decision</li>
+        <li><b>ProcessingConsent</b> — lawful basis per purpose</li>
+        <li><b>KycRefreshPolicy</b> — 36 / 24 / 12 months by risk</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>wallets — 9 models</h3>
+      <ul>
+        <li><b>CustodyWallet</b> — Fystack wallet id, type, purpose, sweep task</li>
+        <li><b>DepositAddress</b> — per wallet + asset, chain address type</li>
+        <li><b>Deposit</b> — confirmation-gated state machine, idempotent credit</li>
+        <li><b>Withdrawal</b> — two-phase: escrow hold, then broadcast</li>
+        <li><b>WithdrawalAddress</b> — whitelist with a cooldown after being added</li>
+        <li><b>TravelRuleRecord</b> — originator + beneficiary, written before broadcast</li>
+        <li><b>WebhookEvent</b> — raw payload persisted before acting on it</li>
+        <li><b>CustodyApiCall</b> — audit of every provider call</li>
+        <li><b>WalletBalanceSnapshot</b> — feeds reconciliation</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>accounts — 9 models</h3>
+      <ul>
+        <li><b>User</b> — tier, status, residence, exploring flag, withdrawal lock</li>
+        <li><b>TierLimit</b> — the deposit wall as data, editable without a deploy</li>
+        <li><b>VerificationToken</b> — hashed, single-use, expiring</li>
+        <li><b>TotpDevice</b>, <b>BackupCode</b> — 2FA, codes stored as hashes</li>
+        <li><b>LoginEvent</b>, <b>SecurityEvent</b> — AML monitoring evidence</li>
+        <li><b>ErasureRequest</b> — GDPR Art. 17, with granted / refused categories</li>
+        <li><b>UserPreference</b></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>orders 5 · pricing 2 · backoffice 4</h3>
+      <ul>
+        <li><b>Order</b> — type, snapshotted prices, unique idempotency key</li>
+        <li><b>OrderLine</b>, <b>OrderPayment</b> — multiple attempts per order</li>
+        <li><b>Promotion</b>, <b>PromotionRedemption</b> — per-user and budget caps</li>
+        <li><b>Asset</b> — unique per (symbol, chain); Fystack asset link</li>
+        <li><b>PriceQuote</b> — append-only valuation history</li>
+        <li><b>PlatformSetting</b> — runtime controls, optional dual authorisation</li>
+        <li><b>StaffAction</b> — append-only privileged-action audit</li>
+        <li><b>PlatformAnnouncement</b>, <b>AcknowledgedAnnouncement</b></li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<section>
+  <h2>4 · Compliance model — EU / UK</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Tier ladder, and why tier 0 exists</h3>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Tier</th><th>Required</th><th>Deposit</th><th>Rent</th><th>Withdraw</th></tr></thead>
+        <tbody>
+          <tr><td class="k num">0 Explore</td><td>Nothing</td><td>—</td><td>No</td><td>No</td></tr>
+          <tr><td class="k num">1 Basic</td><td>Email + phone</td><td>€1,000</td><td>Yes</td><td>No</td></tr>
+          <tr><td class="k num">2 Verified</td><td>ID document + liveness</td><td>Unlimited</td><td>Yes</td><td>€10,000 / transfer</td></tr>
+          <tr><td class="k num">3 Enhanced</td><td>+ address + source of funds</td><td>Unlimited</td><td>Yes</td><td>Unlimited</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p style="font-size:12.5px;margin-top:10px">
+        Tier 0 collects no personal data at all — which is both the product requirement
+        (browse before depositing) and the GDPR Art. 5(1)(c) data-minimisation answer.
+        Sandbox balances live in their own ledger namespace and are never commingled.
+      </p>
+    </div>
+
+    <div class="card">
+      <h3>The retention conflict, resolved per record</h3>
+      <p style="font-size:13.5px">
+        GDPR erasure and the AMLR five-year duty genuinely conflict for identity documents.
+        Rather than picking a global winner, each document carries
+        <code>legal_hold</code>, <code>legal_hold_reason</code> and
+        <code>retention_until</code>.
+      </p>
+      <ul style="font-size:13px">
+        <li>Erasure is granted for profile, marketing and analytics data immediately.</li>
+        <li>It is refused for CDD records, in writing, citing Art. 17(3)(b).</li>
+        <li><code>ErasureRequest</code> records both lists and can be <code>partially_granted</code>.</li>
+        <li>Purging is separate and evidenced — admin deletion of CDD records is disabled.</li>
+      </ul>
+      <div class="note ok" style="margin-top:10px">
+        <b>Travel rule:</b> transfers at or above €1,000 write a
+        <code>TravelRuleRecord</code> <em>before</em> broadcast, retained independently of the
+        withdrawal row because its retention duty outlives the operational one.
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>5 · Decisions to confirm before milestone 2</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Blocking</h3>
+      <ul>
+        <li><b>Reward mode.</b> <code>pro_rata_actual</code> is the default. Advertising a rate means <code>fixed_rate</code>, which creates an unfunded liability the moment the fleet underperforms.</li>
+        <li><b>Jurisdiction of incorporation.</b> <code>IE</code> is a placeholder. MiCA CASP authorisation is a substantial process and operating before it is granted is a live regulatory risk — this needs a legal answer, not an engineering one.</li>
+        <li><b>Field-level encryption.</b> <code>EncryptedCharField</code> is a <code>TextField</code> placeholder. Must be KMS-backed before any real KYC data is collected.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Before launch</h3>
+      <ul>
+        <li><b>KYC vendor.</b> The manual queue is complete in the admin but will not scale past low hundreds of cases per day. Wire Sumsub/Veriff/Persona behind the same case states.</li>
+        <li><b>Token storage.</b> localStorage with 15-minute expiry and rotation; httpOnly cookies are stronger before real funds are involved.</li>
+        <li><b>Media storage.</b> KYC uploads need encrypted object storage with access logging; <code>/media/</code> must never be publicly routable.</li>
+        <li><b>Bundle size.</b> 828 kB, mostly Recharts — code-split the chart.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Milestone 1 — scaffold and data model. Not yet built: serializers and CRUD endpoints,
+  registration and contact verification, the Fystack HTTP client and webhook receiver,
+  deposit crediting and withdrawal signing, the accrual settlement task, fleet telemetry
+  ingestion, order fulfilment, rate limiting and 2FA enrolment. The Django admin is the
+  operational surface until the staff API lands.
+</footer>
+
+</div></div>

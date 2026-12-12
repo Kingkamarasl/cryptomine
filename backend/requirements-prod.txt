@@ -1,0 +1,7 @@
+# Production-only dependencies. Kept separate because gunicorn cannot run on
+# Windows, and the local development venv must install cleanly on every OS.
+-r requirements.txt
+
+gunicorn>=23.0,<24.0
+sentry-sdk>=2.20,<3.0
+whitenoise>=6.8,<7.0

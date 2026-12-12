@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Confirm your email address</title>
+  </head>
+  <body style="margin:0;padding:0;background:#070b14;font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#070b14;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#0d1320;border:1px solid #232f45;border-radius:14px;padding:32px;">
+            <tr>
+              <td style="color:#e8edf7;font-size:20px;font-weight:600;padding-bottom:16px;">
+                Confirm your email address
+              </td>
+            </tr>
+            <tr>
+              <td style="color:#9aa8c0;font-size:15px;line-height:1.6;padding-bottom:24px;">
+                Hi{% if user.first_name %} {{ user.first_name }}{% endif %},<br /><br />
+                Confirm your email address to activate your account.
+              </td>
+            </tr>
+            <tr>
+              <td style="padding-bottom:24px;">
+                <a href="{{ link }}"
+                   style="display:inline-block;background:#10b981;color:#04120c;font-size:15px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:8px;">
+                  Confirm email address
+                </a>
+              </td>
+            </tr>
+            <tr>
+              <td style="color:#64748b;font-size:13px;line-height:1.6;padding-bottom:16px;">
+                This link expires in {{ ttl_minutes }} minutes and can only be used once.
+                If the button does not work, copy this address into your browser:<br />
+                <span style="color:#9aa8c0;word-break:break-all;">{{ link }}</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="border-top:1px solid #232f45;padding-top:16px;color:#64748b;font-size:13px;line-height:1.6;">
+                If you did not create an account, ignore this email &mdash; nothing will be set up
+                and we will not contact you again.<br /><br />
+                Confirming your email does not require a deposit or identity documents. You can
+                browse the platform first and verify further only when you want to withdraw.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
