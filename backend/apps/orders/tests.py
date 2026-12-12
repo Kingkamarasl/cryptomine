@@ -205,6 +205,13 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         with self.assertRaises(PhysicalCapacityError):
             create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
 
+    def test_stale_real_telemetry_does_not_count_as_available_capacity(self):
+        RigTelemetry.objects.filter(rig=self.rig, source="rig_agent").update(
+            recorded_at=timezone.now() - datetime.timedelta(minutes=16)
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
     def test_active_maintenance_window_excludes_rig(self):
         MaintenanceWindow.objects.create(
             rig=self.rig,
