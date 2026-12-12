@@ -571,6 +571,40 @@ export interface PhysicalAllocationLedgerItem {
 }
 
 
+export interface CpanelFleetOperationsRig {
+  id: string
+  name: string
+  serial_number: string
+  status: string
+  algorithm: string
+  measured_hashrate_ths: string
+  telemetry_source: string
+  telemetry_recorded_at: string | null
+  real_telemetry_fresh: boolean
+  collector_status: string
+  collector_at: string | null
+  collector_error: string
+  active_maintenance: boolean
+}
+
+export interface CpanelFleetOperationsFacility {
+  id: string
+  code: string
+  name: string
+  country: string
+  status: string
+  counts: Record<string, number>
+  active_maintenance_windows: number
+  rigs: CpanelFleetOperationsRig[]
+}
+
+export interface CpanelFleetOperations {
+  generated_at: string
+  telemetry_freshness_minutes: number
+  totals: Record<string, number>
+  facilities: CpanelFleetOperationsFacility[]
+}
+
 export interface CpanelRigControlParams {
   operating_mode?: 'eco' | 'normal' | 'turbo'
   fan_mode?: 'auto' | 'manual' | 'max'
@@ -650,6 +684,7 @@ export const cpanelApi = {
     api.post<CpanelMinerSku>('/backoffice/cpanel/miner-skus/', payload),
   updateMinerSku: (id: string, payload: Record<string, unknown>) =>
     api.patch<CpanelMinerSku>(`/backoffice/cpanel/miner-skus/${id}/`, payload),
+  fleetOperations: () => api.get<CpanelFleetOperations>('/backoffice/cpanel/fleet/operations/'),
   rigs: (params: { status?: string; facility?: string; algorithm?: string; search?: string } = {}) =>
     api.get<CpanelRig[]>('/backoffice/cpanel/rigs/', { query: params }),
   physicalAllocationLedger: (params: { status?: string; search?: string; rig_id?: string; miner_id?: string; page?: number; page_size?: number } = {}) =>
