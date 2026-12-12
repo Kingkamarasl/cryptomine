@@ -7,6 +7,7 @@ as free capacity.
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -14,7 +15,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.common.exceptions import DomainError
-from apps.fleet.models import FacilityStatus, MaintenanceWindow, MiningRig, RigStatus
+from apps.fleet.models import FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.miners.models import (
     MinerRigAllocation,
     MinerRigAllocationStatus,
@@ -34,6 +35,18 @@ def _rig_in_maintenance(rig: MiningRig, now) -> bool:
         Q(rig_id=rig.pk) | Q(facility_id=rig.facility_id),
         started_at__lte=now,
     ).filter(Q(ended_at__isnull=True) | Q(ended_at__gt=now)).exists()
+
+
+def _fresh_real_hashrate(rig: MiningRig, now) -> Decimal | None:
+    """Return recent collector-measured hashrate; simulator samples never qualify."""
+    sample = RigTelemetry.objects.filter(
+        rig=rig,
+        source__in=("rig_agent", "rig_http"),
+        recorded_at__gte=now - timedelta(minutes=15),
+        is_mining=True,
+        hashrate_ths__gt=0,
+    ).order_by("-recorded_at").first()
+    return Decimal(sample.hashrate_ths) if sample else None
 
 
 def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
@@ -68,13 +81,18 @@ def available_hashrate_for_sku(sku) -> Decimal:
     )
     available = Decimal("0")
     for rig in rigs.iterator():
-        if _rig_in_maintenance(rig, now) or _has_unreconciled_legacy_claim(rig):
+        real_hashrate = _fresh_real_hashrate(rig, now)
+        if (
+            real_hashrate is None
+            or _rig_in_maintenance(rig, now)
+            or _has_unreconciled_legacy_claim(rig)
+        ):
             continue
         committed = MinerRigAllocation.objects.filter(
             rig=rig,
             status__in=(MinerRigAllocationStatus.RESERVED, MinerRigAllocationStatus.ACTIVE),
         ).aggregate(total=Sum("reserved_hashrate_ths"))["total"] or Decimal("0")
-        available += max(Decimal("0"), Decimal(rig.sellable_hashrate_ths) - Decimal(committed))
+        available += max(Decimal("0"), min(Decimal(rig.sellable_hashrate_ths), real_hashrate) - Decimal(committed))
     return available
 
 
@@ -108,7 +126,7 @@ def reserve_order_capacity(order, sku) -> list[MinerRigAllocation]:
             rig=rig,
             status__in=(MinerRigAllocationStatus.RESERVED, MinerRigAllocationStatus.ACTIVE),
         ).aggregate(total=Sum("reserved_hashrate_ths"))["total"] or Decimal("0")
-        available = Decimal(rig.sellable_hashrate_ths) - Decimal(committed)
+        available = min(Decimal(rig.sellable_hashrate_ths), real_hashrate) - Decimal(committed)
         if available > 0:
             remaining_by_rig[str(rig.pk)] = available
 
@@ -167,6 +185,7 @@ def activate_order_allocations(order, miners: list[VirtualMiner]) -> None:
             or rig.status != RigStatus.ONLINE
             or not rig.is_sellable
             or rig.facility.status != FacilityStatus.OPERATIONAL
+            or _fresh_real_hashrate(rig, now) is None
             or _rig_in_maintenance(rig, now)
         ):
             raise PhysicalCapacityError(
