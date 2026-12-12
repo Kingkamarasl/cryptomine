@@ -15,7 +15,13 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.common.exceptions import DomainError
-from apps.fleet.models import FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
+from apps.fleet.models import (
+    FacilityStatus,
+    MaintenanceWindow,
+    MiningRig,
+    RigStatus,
+    RigTelemetry,
+)
 from apps.miners.models import (
     MinerRigAllocation,
     MinerRigAllocationStatus,
