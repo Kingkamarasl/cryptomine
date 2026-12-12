@@ -5,14 +5,15 @@
 # `pytest`, `manage.py check`, `npm run build`), so a change that breaks an
 # invariant cannot merge just because nobody ran them locally.
 #
-# Playwright e2e is deliberately not in this workflow yet: the harness
-# currently hard-codes the Windows venv interpreter path, so it only runs on a
-# developer machine. Once that is made portable it should join a browsers job.
+# The repository's default branch is master. Keep main during any branch
+# transition so neither branch silently loses push validation.
+# Playwright e2e remains a separate local command until its server/bootstrap
+# requirements are made portable in CI.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 concurrency:
