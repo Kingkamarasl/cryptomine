@@ -32,6 +32,7 @@ from apps.common.platform_settings import invalidate_platform_setting
 from apps.fleet.models import Facility, MiningRig
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
+from apps.miners.allocations import release_miner_allocations
 from apps.miners.models import MinerEvent, MinerEventType, MinerSku, VirtualMiner, VirtualMinerStatus
 from apps.wallets.fystack import effective_fystack_config
 from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookEvent, Withdrawal, WithdrawalStatus
@@ -751,6 +752,9 @@ class CpanelMinerDetailView(CpanelAPIView):
                 update_fields.add("started_at")
 
         miner.save(update_fields=[*sorted(update_fields), "updated_at"])
+
+        if status_changed and miner.status in (VirtualMinerStatus.EXPIRED, VirtualMinerStatus.TERMINATED):
+            release_miner_allocations(miner, reason=f"contract_{miner.status}")
 
         if status_changed:
             event_type = MINER_STATUS_EVENTS[miner.status]
