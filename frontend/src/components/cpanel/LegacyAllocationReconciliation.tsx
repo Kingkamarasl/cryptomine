@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import {
   cpanelApi,
@@ -108,10 +108,7 @@ export function LegacyAllocationReconciliation() {
       return Boolean(rig) && asNumber(row.hashrate_ths) <= asNumber(rig?.available_hashrate_ths ?? '0')
     })
 
-  const availableForDraft = useMemo(
-    () => eligibleRigs.filter((rig) => !selectedRigIds.includes(rig.id)),
-    [eligibleRigs, selectedRigIds.join('|')],
-  )
+  const availableForDraft = eligibleRigs.filter((rig) => !selectedRigIds.includes(rig.id))
 
   function selectMiner(miner: LegacyAllocationMiner) {
     setSelectedMinerId(miner.id)
@@ -316,6 +313,7 @@ export function LegacyAllocationReconciliation() {
                           max={Math.min(asNumber(rig?.available_hashrate_ths ?? '0'), rowRemaining)}
                           step="any"
                           value={draft.hashrate_ths}
+                          disabled={!rig}
                           onChange={(event) => updateDraftHashrate(index, event.target.value)}
                           required
                         />
