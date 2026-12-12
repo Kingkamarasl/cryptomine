@@ -644,6 +644,18 @@ class CpanelMinersView(CpanelAPIView):
             )
 
         status_value = data.pop("status", VirtualMinerStatus.PROVISIONING)
+        is_sandbox = data.pop("is_sandbox", False)
+        if not is_sandbox and status_value != VirtualMinerStatus.PROVISIONING:
+            return Response(
+                {
+                    "error": {
+                        "code": "physical_capacity_required",
+                        "message": "A real earning miner must be created through a paid order with a physical rig reservation.",
+                        "details": {},
+                    }
+                },
+                status=409,
+            )
         now = timezone.now()
         started_at = data.pop("started_at", None)
         if status_value == VirtualMinerStatus.ACTIVE and started_at is None:
@@ -673,7 +685,7 @@ class CpanelMinersView(CpanelAPIView):
             expires_at=data.pop("expires_at", None),
             notes=data.pop("notes", ""),
             allocation_note=data.pop("allocation_note", ""),
-            is_sandbox=data.pop("is_sandbox", False),
+            is_sandbox=is_sandbox,
         )
 
         MinerEvent.objects.create(
