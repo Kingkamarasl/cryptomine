@@ -2062,6 +2062,8 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         self.rig.sellable_hashrate_ths = Decimal("120")
         self.rig.nominal_hashrate_ths = Decimal("120")
         self.rig.save(update_fields=["sellable_hashrate_ths", "nominal_hashrate_ths", "updated_at"])
+        self.miner.effective_hashrate_ths = Decimal("110")
+        self.miner.save(update_fields=["effective_hashrate_ths", "updated_at"])
         other_allocation = MinerRigAllocation.objects.create(
             order=None,
             rig=self.rig,
@@ -2105,7 +2107,7 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
             {
                 "allocations": [
                     {"rig_id": str(self.rig.pk), "hashrate_ths": "90"},
-                    {"rig_id": str(spare.pk), "hashrate_ths": "10"},
+                    {"rig_id": str(spare.pk), "hashrate_ths": "20"},
                 ],
                 "reason": "Reassign while preserving another customer's physical claim",
             },
@@ -2117,6 +2119,11 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         self.assertEqual(old.status, MinerRigAllocationStatus.RELEASED)
         self.assertEqual(other_allocation.status, MinerRigAllocationStatus.ACTIVE)
         self.assertEqual(other_allocation.reserved_hashrate_ths, Decimal("30"))
+        self.assertEqual(
+            MinerRigAllocation.objects.filter(miner=self.miner, status=MinerRigAllocationStatus.ACTIVE)
+            .aggregate(total=Sum("reserved_hashrate_ths"))["total"],
+            Decimal("110"),
+        )
         self.assertEqual(
             MinerRigAllocation.objects.filter(rig=self.rig, status=MinerRigAllocationStatus.ACTIVE)
             .aggregate(total=Sum("reserved_hashrate_ths"))["total"],
