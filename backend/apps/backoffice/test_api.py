@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
@@ -2118,7 +2119,7 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         self.assertEqual(other_allocation.reserved_hashrate_ths, Decimal("30"))
         self.assertEqual(
             MinerRigAllocation.objects.filter(rig=self.rig, status=MinerRigAllocationStatus.ACTIVE)
-            .aggregate(total=__import__("django").db.models.Sum("reserved_hashrate_ths"))["total"],
+            .aggregate(total=Sum("reserved_hashrate_ths"))["total"],
             Decimal("90"),
         )
 
