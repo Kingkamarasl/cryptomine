@@ -235,3 +235,18 @@ def release_order_reservations(order, *, reason: str = "order_cancelled") -> int
         release_reason=reason[:255],
         updated_at=now,
     )
+
+
+@transaction.atomic
+def release_miner_allocations(miner: VirtualMiner, *, reason: str = "contract_ended") -> int:
+    """Release active physical capacity when a customer contract ends."""
+    now = timezone.now()
+    return MinerRigAllocation.objects.filter(
+        miner=miner,
+        status=MinerRigAllocationStatus.ACTIVE,
+    ).update(
+        status=MinerRigAllocationStatus.RELEASED,
+        released_at=now,
+        release_reason=reason[:255],
+        updated_at=now,
+    )
