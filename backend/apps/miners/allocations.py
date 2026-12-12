@@ -49,6 +49,7 @@ def _fresh_real_hashrate(rig: MiningRig, now) -> Decimal | None:
         rig=rig,
         source__in=("rig_agent", "rig_http"),
         recorded_at__gte=now - timedelta(minutes=15),
+        recorded_at__lte=now,
         is_mining=True,
         hashrate_ths__gt=0,
     ).order_by("-recorded_at").first()
