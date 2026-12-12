@@ -223,9 +223,9 @@ def activate_order_allocations(order, miners: list[VirtualMiner]) -> None:
 
 
 @transaction.atomic
-def reserve_upgrade_capacity(order, miner: VirtualMiner, module, quantity: int) -> list[MinerRigAllocation]:
-    """Reserve the incremental hashrate added by a paid hardware upgrade."""
-    required = Decimal(module.hashrate_bonus_ths) * int(quantity)
+def reserve_upgrade_capacity(order, miner: VirtualMiner, bonus_hashrate_ths: Decimal, quantity: int) -> list[MinerRigAllocation]:
+    """Reserve the incremental hashrate snapshotted for a hardware upgrade."""
+    required = Decimal(bonus_hashrate_ths) * int(quantity)
     if required == 0:
         return []
     if required < 0:
