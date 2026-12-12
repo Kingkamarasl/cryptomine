@@ -48,6 +48,8 @@ from apps.miners.allocations import (
     activate_order_allocations,
     release_order_reservations,
     reserve_order_capacity,
+    reserve_upgrade_capacity,
+    activate_upgrade_allocations,
 )
 from apps.miners.models import (
     BillingPeriod,
@@ -215,6 +217,8 @@ def create_order(
             raise OrderCreationError("An upgrade order requires a module and a miner.")
         if not module.is_compatible_with(miner.sku):
             raise OrderCreationError("This module is not compatible with your miner.")
+        if Decimal(module.hashrate_bonus_ths) < 0:
+            raise OrderCreationError("An upgrade cannot reduce the miner's contracted hashrate.")
         if miner.user_id != user.id:
             raise OrderCreationError("That miner does not belong to you.")
         limit = _tier_limit(user)
@@ -339,6 +343,8 @@ def create_order(
 
     if order_type == OrderType.RENTAL:
         reserve_order_capacity(order, sku)
+    elif order_type == OrderType.UPGRADE:
+        reserve_upgrade_capacity(order, miner, module, quantity)
 
     OrderLine.objects.create(
         order=order,
@@ -585,6 +591,11 @@ def fulfill_order(order: Order) -> Order:
                 "effective_efficiency_jth",
                 "updated_at",
             ]
+        )
+        activate_upgrade_allocations(
+            order,
+            miner,
+            Decimal(module.hashrate_bonus_ths) * order.quantity,
         )
 
     elif order.order_type == OrderType.RENEWAL and order.miner:
