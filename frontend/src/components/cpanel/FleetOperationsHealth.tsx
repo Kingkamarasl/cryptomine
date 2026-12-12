@@ -75,7 +75,7 @@ function FacilityPanel({ facility }: { facility: CpanelFleetOperationsFacility }
                     <td className="py-3 pr-3">
                       <p className="font-medium text-text-primary">{rig.name}</p>
                       <p className="text-xs text-text-muted">{rig.serial_number} · {rig.algorithm}</p>
-                      <p className="mt-1 text-xs font-mono text-text-secondary">{formatHashrate(rig.measured_hashrate_ths)} TH/s measured</p>
+                      <p className="mt-1 text-xs font-mono text-text-secondary">{formatHashrate(rig.measured_hashrate_ths)} measured</p>
                     </td>
                     <td className="py-3 pr-3"><StatusPill status={rig.status} /></td>
                     <td className="py-3 pr-3">
