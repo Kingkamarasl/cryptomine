@@ -223,6 +223,100 @@ def activate_order_allocations(order, miners: list[VirtualMiner]) -> None:
 
 
 @transaction.atomic
+def reserve_upgrade_capacity(order, miner: VirtualMiner, module, quantity: int) -> list[MinerRigAllocation]:
+    """Reserve the incremental hashrate added by a paid hardware upgrade."""
+    required = Decimal(module.hashrate_bonus_ths) * int(quantity)
+    if required == 0:
+        return []
+    if required < 0:
+        raise PhysicalCapacityError("A hardware upgrade cannot reduce contracted hashrate.")
+
+    now = timezone.now()
+    rigs = list(
+        MiningRig.objects.select_for_update()
+        .select_related("facility")
+        .filter(
+            algorithm=miner.algorithm,
+            status=RigStatus.ONLINE,
+            is_sellable=True,
+            sellable_hashrate_ths__gt=0,
+            facility__status=FacilityStatus.OPERATIONAL,
+            retired_at__isnull=True,
+        )
+        .order_by("facility_id", "id")
+    )
+    created: list[MinerRigAllocation] = []
+    for rig in rigs:
+        real_hashrate = _fresh_real_hashrate(rig, now)
+        if (
+            real_hashrate is None
+            or _rig_in_maintenance(rig, now)
+            or _has_unreconciled_legacy_claim(rig)
+        ):
+            continue
+        committed = MinerRigAllocation.objects.filter(
+            rig=rig,
+            status__in=(MinerRigAllocationStatus.RESERVED, MinerRigAllocationStatus.ACTIVE),
+        ).aggregate(total=Sum("reserved_hashrate_ths"))["total"] or Decimal("0")
+        available = min(Decimal(rig.sellable_hashrate_ths), real_hashrate) - Decimal(committed)
+        if available <= 0:
+            continue
+        portion = min(available, required)
+        created.append(MinerRigAllocation.objects.create(
+            order=order,
+            rig=rig,
+            unit_index=0,
+            reserved_hashrate_ths=portion,
+            status=MinerRigAllocationStatus.RESERVED,
+            reserved_until=order.expires_at,
+        ))
+        required -= portion
+        if required <= 0:
+            break
+    if required > 0:
+        raise PhysicalCapacityError(
+            "The physical fleet does not have enough uncommitted online capacity for this upgrade.",
+            details={"unallocated_hashrate_ths": str(required)},
+        )
+    return created
+
+
+@transaction.atomic
+def activate_upgrade_allocations(order, miner: VirtualMiner, required_hashrate: Decimal) -> None:
+    """Attach the upgrade's additional physical capacity to its existing miner."""
+    required = Decimal(required_hashrate)
+    if required == 0:
+        return
+    now = timezone.now()
+    allocations = list(
+        MinerRigAllocation.objects.select_for_update()
+        .select_related("rig__facility")
+        .filter(order=order, status=MinerRigAllocationStatus.RESERVED)
+        .order_by("rig_id")
+    )
+    if not allocations or sum((Decimal(row.reserved_hashrate_ths) for row in allocations), Decimal("0")) != required:
+        raise PhysicalCapacityError("This upgrade has no complete physical capacity reservation.")
+    for allocation in allocations:
+        rig = allocation.rig
+        if (
+            allocation.reserved_until <= now
+            or rig.status != RigStatus.ONLINE
+            or not rig.is_sellable
+            or rig.facility.status != FacilityStatus.OPERATIONAL
+            or _fresh_real_hashrate(rig, now) is None
+            or _rig_in_maintenance(rig, now)
+        ):
+            raise PhysicalCapacityError(
+                "A reserved rig is no longer eligible. Reassign capacity or refund the upgrade before fulfilment."
+            )
+        allocation.miner = miner
+        allocation.status = MinerRigAllocationStatus.ACTIVE
+        allocation.activated_at = now
+        allocation.save(update_fields=["miner", "status", "activated_at", "updated_at"])
+        miner.allocated_rigs.add(rig)
+
+
+@transaction.atomic
 def release_order_reservations(order, *, reason: str = "order_cancelled") -> int:
     """Release only unactivated reservations; active contract backing is immutable here."""
     now = timezone.now()
