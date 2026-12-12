@@ -436,6 +436,8 @@ class OrderCancelTests(OrderFixtureMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.REFUNDED)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
         self.assertEqual(self._balance(), before + Decimal("50"))
         self.assertIn("changed my mind", order.cancellation_reason)
 
