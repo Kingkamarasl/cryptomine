@@ -156,7 +156,7 @@ export function PhysicalAllocationLedger() {
         <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-4">
           <p className="text-xs text-text-muted">Page {page} of {pageCount}</p>
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button>
+            <Button variant="secondary" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button>
             <Button size="sm" variant="secondary" disabled={page >= pageCount || loading} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>Next</Button>
           </div>
         </div>
