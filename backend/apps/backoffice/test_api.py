@@ -1970,24 +1970,221 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.data["eligible_rigs"], [])
 
-    def test_ambiguous_existing_rig_links_are_not_offered_for_simple_reconciliation(self):
+    def test_m2m_only_legacy_mapping_can_be_reconciled_and_backfilled(self):
         self.miner.allocated_rigs.add(self.rig)
         self.client.force_authenticate(self.staff)
-        response = self.client.get(self.list_url)
+        response = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response.data["unbacked_miners"], [])
-        self.assertEqual(response.data["manual_review_required"], 1)
+        miner_row = response.data["unbacked_miners"][0]
+        self.assertEqual(miner_row["id"], str(self.miner.pk))
+        self.assertEqual(len(miner_row["current_rigs"]), 1)
+        self.assertTrue(miner_row["current_rigs"][0]["conservative_legacy_claim"])
 
         post = self.client.post(
             self.detail_url,
             {
                 "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "100"}],
-                "reason": "Should not create duplicate mapping",
+                "reason": "Verified prior rig serial and collector evidence",
             },
             format="json",
         )
-        self.assertEqual(post.status_code, 409, post.content)
-        self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
+        self.assertEqual(post.status_code, 200, post.content)
+        self.assertEqual(MinerRigAllocation.objects.filter(
+            miner=self.miner, rig=self.rig, status=MinerRigAllocationStatus.ACTIVE
+        ).count(), 1)
+        self.assertEqual(set(self.miner.allocated_rigs.values_list("pk", flat=True)), {self.rig.pk})
+        self.assertEqual(self.client.get(self.list_url).data["unbacked_miners"], [])
+
+    def test_existing_active_allocations_can_be_replaced_and_old_claims_are_released(self):
+        old = MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=MinerRigAllocationStatus.ACTIVE,
+            reserved_until=self.miner.expires_at,
+            activated_at=timezone.now(),
+        )
+        self.miner.allocated_rigs.add(self.rig)
+        replacement = self.make_rig(
+            name="Legacy Rig Replacement",
+            serial_number="LEG-RIG-REPLACEMENT",
+            sellable="150",
+            measured="150",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(replacement.pk), "hashrate_ths": "100"}],
+                "reason": "Replaced an unhealthy physical mapping",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
+        old.refresh_from_db()
+        self.assertEqual(old.status, MinerRigAllocationStatus.RELEASED)
+        self.assertIn("Replaced by cpanel reconciliation", old.release_reason)
+        current = MinerRigAllocation.objects.get(
+            miner=self.miner, rig=replacement, status=MinerRigAllocationStatus.ACTIVE
+        )
+        self.assertEqual(current.reserved_hashrate_ths, Decimal("100"))
+        self.assertEqual(set(self.miner.allocated_rigs.values_list("pk", flat=True)), {replacement.pk})
+        event = MinerEvent.objects.get(
+            miner=self.miner,
+            event_type=MinerEventType.RIG_REALLOCATED,
+            actor=self.staff,
+        )
+        self.assertEqual(event.data["released_allocation_rows"][0]["allocation_id"], str(old.pk))
+        audit_row = StaffAction.objects.get(
+            action="miner.physical_allocation_reconciled",
+            target_id=str(self.miner.pk),
+        )
+        self.assertEqual(audit_row.before_state["physical_allocations"][0]["rig_id"], str(self.rig.pk))
+        self.assertEqual(audit_row.after_state["released_allocation_rows"][0]["allocation_id"], str(old.pk))
+
+    def test_reassignment_credits_only_own_prior_capacity_not_other_customers_claim(self):
+        other = VirtualMiner.objects.create(
+            user=self.customer,
+            sku=self.sku,
+            name="Other contract",
+            algorithm="sha256",
+            reward_asset=self.asset,
+            base_hashrate_ths=Decimal("30"),
+            effective_hashrate_ths=Decimal("30"),
+            status=VirtualMinerStatus.ACTIVE,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        self.rig.sellable_hashrate_ths = Decimal("120")
+        self.rig.nominal_hashrate_ths = Decimal("120")
+        self.rig.save(update_fields=["sellable_hashrate_ths", "nominal_hashrate_ths", "updated_at"])
+        other_allocation = MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=other,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("30"),
+            status=MinerRigAllocationStatus.ACTIVE,
+            reserved_until=other.expires_at,
+            activated_at=timezone.now(),
+        )
+        other.allocated_rigs.add(self.rig)
+        old = MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=MinerRigAllocationStatus.ACTIVE,
+            reserved_until=self.miner.expires_at,
+            activated_at=timezone.now(),
+        )
+        self.miner.allocated_rigs.add(self.rig)
+        spare = self.make_rig(
+            name="Legacy Rig Spare",
+            serial_number="LEG-RIG-SPARE",
+            sellable="20",
+            measured="20",
+        )
+        self.client.force_authenticate(self.staff)
+
+        candidates = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
+        self.assertEqual(candidates.status_code, 200, candidates.content)
+        by_id = {row["id"]: row for row in candidates.data["eligible_rigs"]}
+        self.assertEqual(
+            Decimal(by_id[str(self.rig.pk)]["available_hashrate_ths"]),
+            Decimal("90"),
+        )
+
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [
+                    {"rig_id": str(self.rig.pk), "hashrate_ths": "90"},
+                    {"rig_id": str(spare.pk), "hashrate_ths": "10"},
+                ],
+                "reason": "Reassign while preserving another customer's physical claim",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        old.refresh_from_db()
+        other_allocation.refresh_from_db()
+        self.assertEqual(old.status, MinerRigAllocationStatus.RELEASED)
+        self.assertEqual(other_allocation.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(other_allocation.reserved_hashrate_ths, Decimal("30"))
+        self.assertEqual(
+            MinerRigAllocation.objects.filter(rig=self.rig, status=MinerRigAllocationStatus.ACTIVE)
+            .aggregate(total=__import__("django").db.models.Sum("reserved_hashrate_ths"))["total"],
+            Decimal("90"),
+        )
+
+    def test_reassignment_to_offline_previous_rig_is_blocked_but_replacement_can_be_selected(self):
+        old = MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=MinerRigAllocationStatus.ACTIVE,
+            reserved_until=self.miner.expires_at,
+            activated_at=timezone.now(),
+        )
+        self.miner.allocated_rigs.add(self.rig)
+        self.rig.status = RigStatus.OFFLINE
+        self.rig.save(update_fields=["status", "updated_at"])
+        replacement = self.make_rig(
+            name="Online Replacement",
+            serial_number="LEG-RIG-ONLINE-REPLACEMENT",
+            sellable="150",
+            measured="150",
+        )
+        self.client.force_authenticate(self.staff)
+        candidates = self.client.get(f"{self.list_url}?miner_id={self.miner.pk}")
+        self.assertEqual(candidates.status_code, 200, candidates.content)
+        self.assertEqual([row["id"] for row in candidates.data["eligible_rigs"]], [str(replacement.pk)])
+
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(replacement.pk), "hashrate_ths": "100"}],
+                "reason": "Move contract off an offline rig",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        old.refresh_from_db()
+        self.assertEqual(old.status, MinerRigAllocationStatus.RELEASED)
+
+    def test_pending_reservations_require_source_order_resolution_before_reassignment(self):
+        pending = MinerRigAllocation.objects.create(
+            order_id=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=MinerRigAllocationStatus.RESERVED,
+            reserved_until=timezone.now() + timedelta(hours=1),
+        )
+        self.client.force_authenticate(self.staff)
+        queue = self.client.get(self.list_url)
+        self.assertEqual(queue.status_code, 200, queue.content)
+        self.assertEqual(queue.data["unbacked_miners"], [])
+        self.assertEqual(queue.data["manual_review_required"], 1)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(self.rig.pk), "hashrate_ths": "100"}],
+                "reason": "Pending reservation cannot be replaced",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 409, response.content)
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, MinerRigAllocationStatus.RESERVED)
 
     def test_staff_without_mfa_cannot_apply_reconciliation(self):
         self.client.force_authenticate(self.no_mfa)
