@@ -404,7 +404,8 @@ class MinerRigAllocation(BaseModel):
     """
 
     order = models.ForeignKey(
-        "orders.Order", on_delete=models.PROTECT, related_name="rig_allocations"
+        "orders.Order", null=True, blank=True, on_delete=models.PROTECT, related_name="rig_allocations",
+        help_text="Source rental or upgrade order; null only for conservatively reconciled legacy backing.",
     )
     rig = models.ForeignKey(
         "fleet.MiningRig", on_delete=models.PROTECT, related_name="capacity_allocations"
