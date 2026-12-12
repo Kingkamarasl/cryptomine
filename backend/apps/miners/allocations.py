@@ -55,6 +55,18 @@ def _fresh_real_hashrate(rig: MiningRig, now) -> Decimal | None:
     return Decimal(sample.hashrate_ths) if sample else None
 
 
+def _has_unreconciled_legacy_miners() -> bool:
+    """Block new sales until active pre-allocation contracts are reconciled."""
+    return VirtualMiner.objects.filter(
+        status__in=(
+            VirtualMinerStatus.ACTIVE,
+            VirtualMinerStatus.PAUSED,
+            VirtualMinerStatus.SUSPENDED,
+        ),
+        is_sandbox=False,
+    ).exclude(rig_allocations__status=MinerRigAllocationStatus.ACTIVE).exists()
+
+
 def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
     """Fail closed where an active legacy M2M link has no matching allocation."""
     return rig.allocated_miners.filter(
@@ -77,6 +89,8 @@ def available_hashrate_for_sku(sku) -> Decimal:
     promise and may change between catalogue display and order submission.
     """
     now = timezone.now()
+    if _has_unreconciled_legacy_miners():
+        return Decimal("0")
     rigs = MiningRig.objects.select_related("facility").filter(
         algorithm=sku.algorithm,
         status=RigStatus.ONLINE,
@@ -106,6 +120,10 @@ def available_hashrate_for_sku(sku) -> Decimal:
 def reserve_order_capacity(order, sku) -> list[MinerRigAllocation]:
     """Reserve each rental unit's hashrate across eligible physical rigs."""
     now = timezone.now()
+    if _has_unreconciled_legacy_miners():
+        raise PhysicalCapacityError(
+            "Existing active contracts need physical backing reconciliation before new sales."
+        )
     required_per_unit = Decimal(sku.base_hashrate_ths)
     if required_per_unit <= 0:
         raise PhysicalCapacityError("The SKU has no positive contracted hashrate.")
@@ -232,6 +250,10 @@ def reserve_upgrade_capacity(order, miner: VirtualMiner, bonus_hashrate_ths: Dec
         raise PhysicalCapacityError("A hardware upgrade cannot reduce contracted hashrate.")
 
     now = timezone.now()
+    if _has_unreconciled_legacy_miners():
+        raise PhysicalCapacityError(
+            "Existing active contracts need physical backing reconciliation before upgrade capacity can be sold."
+        )
     rigs = list(
         MiningRig.objects.select_for_update()
         .select_related("facility")
