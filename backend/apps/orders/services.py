@@ -44,6 +44,11 @@ from apps.ledger.models import (
     OwnerType,
 )
 from apps.ledger.services import ensure_user_account
+from apps.miners.allocations import (
+    activate_order_allocations,
+    release_order_reservations,
+    reserve_order_capacity,
+)
 from apps.miners.models import (
     BillingPeriod,
     HardwareModule,
@@ -54,7 +59,6 @@ from apps.miners.models import (
     VirtualMinerStatus,
 )
 from apps.pricing.models import Asset
-from apps.miners.allocations import activate_order_allocations, release_order_reservations, reserve_order_capacity
 
 from .models import (
     DiscountType,
