@@ -548,6 +548,29 @@ export interface LegacyAllocationResult {
   }[]
 }
 
+export interface PhysicalAllocationLedgerItem {
+  id: string
+  rig_id: string
+  rig_name: string
+  rig_serial_number: string
+  facility_code: string
+  facility_name: string
+  facility_country: string
+  miner_id: string | null
+  miner_name: string
+  user_email: string | null
+  order_id: string | null
+  unit_index: number
+  hashrate_ths: string
+  status: 'reserved' | 'active' | 'released' | string
+  reserved_until: string
+  activated_at: string | null
+  released_at: string | null
+  release_reason: string
+  created_at: string
+}
+
+
 export interface CpanelRigControlParams {
   operating_mode?: 'eco' | 'normal' | 'turbo'
   fan_mode?: 'auto' | 'manual' | 'max'
@@ -629,6 +652,8 @@ export const cpanelApi = {
     api.patch<CpanelMinerSku>(`/backoffice/cpanel/miner-skus/${id}/`, payload),
   rigs: (params: { status?: string; facility?: string; algorithm?: string; search?: string } = {}) =>
     api.get<CpanelRig[]>('/backoffice/cpanel/rigs/', { query: params }),
+  physicalAllocationLedger: (params: { status?: string; search?: string; rig_id?: string; miner_id?: string; page?: number; page_size?: number } = {}) =>
+    api.get<Paginated<PhysicalAllocationLedgerItem>>('/backoffice/cpanel/allocations/', { query: params }),
   legacyAllocationQueue: (minerId?: string) =>
     api.get<LegacyAllocationQueue>('/backoffice/cpanel/allocations/reconciliation/', {
       query: { miner_id: minerId },

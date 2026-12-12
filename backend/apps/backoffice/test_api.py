@@ -2256,3 +2256,106 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         self.assertEqual(response.status_code, 403, response.content)
         self.assertFalse(MinerRigAllocation.objects.filter(miner=self.miner).exists())
 
+
+
+class CpanelPhysicalAllocationLedgerTests(APITestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(email="ledger-customer@example.com", password=PASSWORD)
+        self.staff = User.objects.create_user(
+            email="ledger-staff@example.com", password=PASSWORD, is_staff=True, mfa_enabled=True
+        )
+        self.asset = Asset.objects.get(slug="bitcoin-btc")
+        self.sku = MinerSku.objects.create(
+            name="Ledger SHA256 Contract",
+            slug="ledger-sha256-contract",
+            algorithm="sha256",
+            reward_asset=self.asset,
+            rental_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            base_power_w=Decimal("3000"),
+            rental_price=Decimal("10"),
+        )
+        self.miner = VirtualMiner.objects.create(
+            user=self.customer,
+            sku=self.sku,
+            name="Ledger customer miner",
+            algorithm="sha256",
+            reward_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.ACTIVE,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        self.facility = Facility.objects.create(
+            name="Allocation Ledger Facility",
+            code="AL-01",
+            country="IS",
+            status=FacilityStatus.OPERATIONAL,
+        )
+        self.rig = MiningRig.objects.create(
+            facility=self.facility,
+            name="Ledger Rig",
+            serial_number="LEDGER-RIG-01",
+            make="Test",
+            model="SHA256 ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("120"),
+            measured_hashrate_ths=Decimal("120"),
+            sellable_hashrate_ths=Decimal("120"),
+            power_draw_w=Decimal("3000"),
+            efficiency_jth=Decimal("3"),
+        )
+        self.url = "/api/v1/backoffice/cpanel/allocations/"
+
+    def make_allocation(self, status_value, *, reason=""):
+        now = timezone.now()
+        return MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=status_value,
+            reserved_until=now + timedelta(days=30),
+            activated_at=now if status_value == MinerRigAllocationStatus.ACTIVE else None,
+            released_at=now if status_value == MinerRigAllocationStatus.RELEASED else None,
+            release_reason=reason,
+        )
+
+    def test_staff_can_filter_allocation_ledger_and_see_release_history(self):
+        self.make_allocation(MinerRigAllocationStatus.ACTIVE)
+        released = self.make_allocation(
+            MinerRigAllocationStatus.RELEASED,
+            reason="Reassigned to a replacement rig",
+        )
+        self.client.force_authenticate(self.staff)
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["count"], 2)
+        row = next(item for item in response.data["results"] if item["id"] == str(released.pk))
+        self.assertEqual(row["rig_name"], self.rig.name)
+        self.assertEqual(row["facility_code"], self.facility.code)
+        self.assertEqual(row["miner_id"], str(self.miner.pk))
+        self.assertEqual(row["user_email"], self.customer.email)
+        self.assertEqual(row["hashrate_ths"], "100.000000000000000000")
+        self.assertEqual(row["release_reason"], "Reassigned to a replacement rig")
+
+        filtered = self.client.get(self.url, {"status": MinerRigAllocationStatus.ACTIVE})
+        self.assertEqual(filtered.status_code, 200, filtered.content)
+        self.assertEqual(filtered.data["count"], 1)
+        self.assertEqual(filtered.data["results"][0]["status"], MinerRigAllocationStatus.ACTIVE)
+
+        searched = self.client.get(self.url, {"search": "LEDGER-RIG-01"})
+        self.assertEqual(searched.status_code, 200, searched.content)
+        self.assertEqual(searched.data["count"], 2)
+
+    def test_invalid_status_and_non_staff_are_rejected(self):
+        self.client.force_authenticate(self.staff)
+        invalid = self.client.get(self.url, {"status": "unknown"})
+        self.assertEqual(invalid.status_code, 400)
+
+        self.client.force_authenticate(self.customer)
+        denied = self.client.get(self.url)
+        self.assertEqual(denied.status_code, 403)

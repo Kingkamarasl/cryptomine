@@ -4,6 +4,7 @@ import { Navigate, useSearchParams } from 'react-router-dom'
 import { Alert, Badge, Button, Card, CardHeader, SectionHeading } from '../components/ui'
 import { MinersAdmin } from '../components/cpanel/MinersAdmin'
 import { LegacyAllocationReconciliation } from '../components/cpanel/LegacyAllocationReconciliation'
+import { PhysicalAllocationLedger } from '../components/cpanel/PhysicalAllocationLedger'
 import { RigAdmin } from '../components/cpanel/RigAdmin'
 import { TypedSettingEditor } from '../components/cpanel/PlatformSettingEditor'
 import { ProviderSettingsPanel } from '../components/cpanel/ProviderSettingsPanel'
@@ -27,9 +28,9 @@ import { accrualApi, type AccrualEpoch, type ShortfallEvent } from '../lib/accru
 import { authApi } from '../lib/endpoints'
 import { useAuthStore } from '../stores/auth'
 
-type Tab = 'overview' | 'users' | 'miners' | 'rigs' | 'allocation-reconciliation' | 'withdrawals' | 'kyc' | 'accrual' | 'security' | 'settings' | 'announcements' | 'audit' | 'config'
+type Tab = 'overview' | 'users' | 'miners' | 'rigs' | 'allocation-reconciliation' | 'allocation-ledger' | 'withdrawals' | 'kyc' | 'accrual' | 'security' | 'settings' | 'announcements' | 'audit' | 'config'
 
-const TAB_IDS: Tab[] = ['overview', 'users', 'miners', 'rigs', 'allocation-reconciliation', 'withdrawals', 'kyc', 'accrual', 'security', 'settings', 'announcements', 'audit', 'config']
+const TAB_IDS: Tab[] = ['overview', 'users', 'miners', 'rigs', 'allocation-reconciliation', 'allocation-ledger', 'withdrawals', 'kyc', 'accrual', 'security', 'settings', 'announcements', 'audit', 'config']
 const PAGE_SIZE = 25
 
 interface ConfirmReasonRequest {
@@ -674,6 +675,7 @@ export function CpanelPage() {
     { id: 'miners', label: 'Miners' },
     { id: 'rigs', label: 'Rigs' },
     { id: 'allocation-reconciliation', label: 'Legacy allocations' },
+    { id: 'allocation-ledger', label: 'Allocation ledger' },
     { id: 'withdrawals', label: 'Withdrawals' },
     { id: 'kyc', label: 'KYC review' },
     { id: 'accrual', label: 'Accrual' },
@@ -1152,6 +1154,8 @@ export function CpanelPage() {
         ) : null}
 
         {tab === 'allocation-reconciliation' ? <LegacyAllocationReconciliation /> : null}
+
+        {tab === 'allocation-ledger' ? <PhysicalAllocationLedger /> : null}
 
         {tab === 'users' ? (
           <Card className="mt-6"><CardHeader title="Users" subtitle="Account status and verification capabilities" />

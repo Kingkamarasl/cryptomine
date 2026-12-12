@@ -59,6 +59,7 @@ from .serializers import (
     CpanelMinerSerializer,
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
+    CpanelPhysicalAllocationLedgerItemSerializer,
     CpanelRigControlSerializer,
     CpanelRigFaultSerializer,
     CpanelRigSerializer,
@@ -1219,6 +1220,90 @@ class CpanelRigsView(CpanelAPIView):
             qs = qs.filter(name__icontains=search) | qs.filter(serial_number__icontains=search)
 
         return Response(CpanelRigSerializer(qs, many=True).data)
+
+
+class CpanelPhysicalAllocationLedgerView(CpanelAPIView):
+    """Read-only, filterable ledger of reserved, active and released rig capacity."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="List physical rig capacity allocations",
+        parameters=[
+            OpenApiParameter(name="status", type=OpenApiTypes.STR, required=False),
+            OpenApiParameter(name="rig_id", type=OpenApiTypes.UUID, required=False),
+            OpenApiParameter(name="miner_id", type=OpenApiTypes.UUID, required=False),
+            OpenApiParameter(name="search", type=OpenApiTypes.STR, required=False),
+        ],
+        responses={200: CpanelPhysicalAllocationLedgerItemSerializer(many=True)},
+    )
+    def get(self, request):
+        queryset = (
+            MinerRigAllocation.objects.select_related(
+                "rig__facility", "miner__user", "order"
+            )
+            .all()
+            .order_by("-created_at", "-pk")
+        )
+
+        status_filter = request.query_params.get("status", "").strip().lower()
+        valid_statuses = {value for value, _label in MinerRigAllocationStatus.choices}
+        if status_filter:
+            if status_filter not in valid_statuses:
+                return Response(
+                    {"detail": "Invalid allocation status."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(status=status_filter)
+
+        rig_id = request.query_params.get("rig_id", "").strip()
+        if rig_id:
+            queryset = queryset.filter(rig_id=rig_id)
+
+        miner_id = request.query_params.get("miner_id", "").strip()
+        if miner_id:
+            queryset = queryset.filter(miner_id=miner_id)
+
+        search = request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(rig__name__icontains=search)
+                | Q(rig__serial_number__icontains=search)
+                | Q(rig__facility__code__icontains=search)
+                | Q(rig__facility__name__icontains=search)
+                | Q(miner__name__icontains=search)
+                | Q(miner__user__email__icontains=search)
+            )
+
+        paginator = CpanelPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        payload = [
+            {
+                "id": row.pk,
+                "rig_id": row.rig_id,
+                "rig_name": row.rig.name,
+                "rig_serial_number": row.rig.serial_number,
+                "facility_code": row.rig.facility.code,
+                "facility_name": row.rig.facility.name,
+                "facility_country": row.rig.facility.country,
+                "miner_id": row.miner_id,
+                "miner_name": row.miner.name if row.miner_id else "",
+                "user_email": row.miner.user.email if row.miner_id else None,
+                "order_id": row.order_id,
+                "unit_index": row.unit_index,
+                "hashrate_ths": row.reserved_hashrate_ths,
+                "status": row.status,
+                "reserved_until": row.reserved_until,
+                "activated_at": row.activated_at,
+                "released_at": row.released_at,
+                "release_reason": row.release_reason,
+                "created_at": row.created_at,
+            }
+            for row in page
+        ]
+        serializer = CpanelPhysicalAllocationLedgerItemSerializer(data=payload, many=True)
+        serializer.is_valid(raise_exception=True)
+        return paginator.get_paginated_response(serializer.data)
 
 
 class CpanelRigDetailView(CpanelAPIView):
