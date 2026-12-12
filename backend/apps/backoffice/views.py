@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -29,7 +29,7 @@ from apps.common.mailer import effective_email_backend, effective_from_email
 from apps.common.mailer import send_mail as send_panel_mail
 from apps.common.middleware import client_ip
 from apps.common.platform_settings import invalidate_platform_setting
-from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
+from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
 from apps.miners.allocations import (
@@ -1206,9 +1206,21 @@ class CpanelFleetOperationsView(CpanelAPIView):
         now = timezone.now()
         freshness_cutoff = now - timedelta(minutes=15)
         facilities = Facility.objects.prefetch_related(
-            "rigs__telemetry",
-            "rigs__maintenance_windows",
-            "maintenance_windows",
+            Prefetch(
+                "rigs__telemetry",
+                queryset=RigTelemetry.objects.order_by("-recorded_at")[:1],
+                to_attr="latest_health_telemetry",
+            ),
+            Prefetch(
+                "rigs__maintenance_windows",
+                queryset=MaintenanceWindow.objects.filter(started_at__lte=now, ended_at__isnull=True),
+                to_attr="active_health_maintenance",
+            ),
+            Prefetch(
+                "maintenance_windows",
+                queryset=MaintenanceWindow.objects.filter(started_at__lte=now, ended_at__isnull=True),
+                to_attr="active_health_maintenance",
+            ),
         ).order_by("code")
         facility_rows = []
         totals = {
@@ -1244,7 +1256,7 @@ class CpanelFleetOperationsView(CpanelAPIView):
             for rig in rigs:
                 status_key = rig.status if rig.status in counts else "offline"
                 counts[status_key] += 1
-                latest = next(iter(rig.telemetry.all()[:1]), None)
+                latest = next(iter(rig.latest_health_telemetry), None)
                 real_fresh = bool(
                     latest
                     and latest.source in ("rig_agent", "rig_http")
@@ -1274,16 +1286,10 @@ class CpanelFleetOperationsView(CpanelAPIView):
                     "collector_status": rig.last_collector_status or "unknown",
                     "collector_at": rig.last_collector_at.isoformat() if rig.last_collector_at else None,
                     "collector_error": rig.last_collector_error if collector_error else "",
-                    "active_maintenance": any(
-                        window.started_at <= now and window.ended_at is None
-                        for window in rig.maintenance_windows.all()
-                    ),
+                    "active_maintenance": bool(rig.active_health_maintenance),
                 })
 
-            active_windows = [
-                window for window in facility.maintenance_windows.all()
-                if window.started_at <= now and window.ended_at is None
-            ]
+            active_windows = facility.active_health_maintenance
             facility_rows.append({
                 "id": str(facility.pk),
                 "code": facility.code,
