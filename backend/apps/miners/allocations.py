@@ -76,22 +76,25 @@ def _has_unreconciled_legacy_miners() -> bool:
     ).exists()
 
 
-def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
-    """Fail closed where an active legacy M2M link has no matching allocation."""
-    return rig.allocated_miners.filter(
+def _has_unreconciled_legacy_claim(rig: MiningRig, *, exclude_miner_id=None) -> bool:
+    """Fail closed on another active legacy M2M claim without a matching allocation."""
+    claims = rig.allocated_miners.filter(
         status__in=(
             VirtualMinerStatus.ACTIVE,
             VirtualMinerStatus.PAUSED,
             VirtualMinerStatus.SUSPENDED,
         ),
         is_sandbox=False,
-    ).exclude(
+    )
+    if exclude_miner_id is not None:
+        claims = claims.exclude(pk=exclude_miner_id)
+    return claims.exclude(
         rig_allocations__rig=rig,
         rig_allocations__status=MinerRigAllocationStatus.ACTIVE,
     ).exists()
 
 
-def physical_rig_capacity_snapshot(rig: MiningRig, *, now=None) -> dict | None:
+def physical_rig_capacity_snapshot(rig: MiningRig, *, now=None, exclude_miner_id=None) -> dict | None:
     """Return capacity evidence for a rig only when it is currently sale-eligible."""
     now = now or timezone.now()
     real_hashrate = _fresh_real_hashrate(rig, now)
@@ -103,7 +106,7 @@ def physical_rig_capacity_snapshot(rig: MiningRig, *, now=None) -> dict | None:
         or rig.retired_at is not None
         or rig.facility.status != FacilityStatus.OPERATIONAL
         or _rig_in_maintenance(rig, now)
-        or _has_unreconciled_legacy_claim(rig)
+        or _has_unreconciled_legacy_claim(rig, exclude_miner_id=exclude_miner_id)
     ):
         return None
     committed = MinerRigAllocation.objects.filter(
@@ -121,13 +124,17 @@ def physical_rig_capacity_snapshot(rig: MiningRig, *, now=None) -> dict | None:
 
 
 @transaction.atomic
-def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) -> list[MinerRigAllocation]:
-    """Assign a previously unlinked legacy miner to verified physical rig capacity.
+def reconcile_legacy_miner_backing(
+    miner_id,
+    requested_allocations: list[dict],
+    *,
+    reason: str,
+) -> tuple[list[MinerRigAllocation], list[MinerRigAllocation]]:
+    """Replace a legacy miner's physical mapping with an exact, verified assignment.
 
-    This path deliberately refuses miners that already have rig links or active
-    allocation rows. Those require a separate review/reassignment workflow;
-    silently layering new claims over ambiguous history could double-reserve
-    capacity or conceal a damaged existing assignment.
+    Existing claims belonging to this miner are credited back when checking a
+    replacement. Other customers' reservations remain fully committed. Old
+    claims are released and the replacement is written atomically.
     """
     now = timezone.now()
     miner = (
@@ -145,13 +152,22 @@ def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) 
     ):
         raise PhysicalCapacityError("Only existing real customer contracts can be reconciled.")
     if miner.expires_at is not None and miner.expires_at <= now:
-        raise PhysicalCapacityError("An expired customer contract cannot be assigned new physical capacity.")
-    if miner.allocated_rigs.exists() or MinerRigAllocation.objects.filter(
-        miner=miner, status=MinerRigAllocationStatus.ACTIVE
-    ).exists():
+        raise PhysicalCapacityError("An expired customer contract cannot be assigned physical capacity.")
+
+    pending_rows = MinerRigAllocation.objects.filter(
+        miner=miner,
+        status=MinerRigAllocationStatus.RESERVED,
+    )
+    if pending_rows.exists():
         raise PhysicalCapacityError(
-            "This miner already has physical rig links or active allocation records. Use the rig reassignment review process instead."
+            "This contract has a pending allocation reservation. Resolve its source order before reconciliation."
         )
+
+    previous_active = list(
+        MinerRigAllocation.objects.select_for_update()
+        .filter(miner=miner, status=MinerRigAllocationStatus.ACTIVE)
+        .order_by("rig_id", "pk")
+    )
     required = Decimal(miner.effective_hashrate_ths)
     if required <= 0:
         raise PhysicalCapacityError("The miner has no positive contracted hashrate to back.")
@@ -178,15 +194,29 @@ def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) 
             details={"required_hashrate_ths": str(required), "submitted_hashrate_ths": str(total)},
         )
 
+    previous_by_rig: dict[str, Decimal] = {}
+    for allocation in previous_active:
+        rig_key = str(allocation.rig_id)
+        previous_by_rig[rig_key] = previous_by_rig.get(rig_key, Decimal("0")) + Decimal(
+            allocation.reserved_hashrate_ths
+        )
+
+    # Older M2M-only records are treated as the full contract claim on each
+    # linked rig, matching the conservative historical backfill policy.
+    linked_rig_ids = set(str(value) for value in miner.allocated_rigs.values_list("pk", flat=True))
+    for rig_id in linked_rig_ids:
+        previous_by_rig.setdefault(rig_id, required)
+
+    lock_ids = seen_rigs | set(previous_by_rig)
     rigs = list(
         MiningRig.objects.select_for_update()
         .select_related("facility")
-        .filter(pk__in=seen_rigs)
+        .filter(pk__in=lock_ids)
         .order_by("pk")
     )
     rigs_by_id = {str(rig.pk): rig for rig in rigs}
-    if len(rigs_by_id) != len(seen_rigs):
-        raise PhysicalCapacityError("One or more selected physical rigs no longer exist.")
+    if len(rigs_by_id) != len(lock_ids):
+        raise PhysicalCapacityError("One or more currently assigned or selected physical rigs no longer exist.")
 
     for rig_id, amount in normalized:
         rig = rigs_by_id[rig_id]
@@ -194,20 +224,35 @@ def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) 
             raise PhysicalCapacityError(
                 f"Rig {rig.name} uses {rig.algorithm}, which does not match this miner's {miner.algorithm} contract."
             )
-        snapshot = physical_rig_capacity_snapshot(rig, now=now)
+        snapshot = physical_rig_capacity_snapshot(
+            rig,
+            now=now,
+            exclude_miner_id=miner.pk,
+        )
         if snapshot is None:
             raise PhysicalCapacityError(
                 f"Rig {rig.name} is not eligible: it must be online, in an operational facility, outside maintenance, and reporting fresh real collector telemetry."
             )
-        if amount > snapshot["available_hashrate_ths"]:
+        available_to_this_contract = (
+            snapshot["available_hashrate_ths"] + previous_by_rig.get(rig_id, Decimal("0"))
+        )
+        if amount > available_to_this_contract:
             raise PhysicalCapacityError(
-                f"Rig {rig.name} does not have enough uncommitted measured capacity.",
+                f"Rig {rig.name} does not have enough uncommitted measured capacity after accounting for this contract's existing claim.",
                 details={
                     "rig_id": rig_id,
                     "requested_hashrate_ths": str(amount),
-                    "available_hashrate_ths": str(snapshot["available_hashrate_ths"]),
+                    "available_hashrate_ths": str(available_to_this_contract),
                 },
             )
+
+    for allocation in previous_active:
+        allocation.status = MinerRigAllocationStatus.RELEASED
+        allocation.released_at = now
+        allocation.release_reason = f"Replaced by cpanel reconciliation: {reason}"[:255]
+        allocation.save(
+            update_fields=["status", "released_at", "release_reason", "updated_at"]
+        )
 
     created: list[MinerRigAllocation] = []
     for rig_id, amount in normalized:
@@ -222,8 +267,8 @@ def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) 
             reserved_until=miner.expires_at or now,
             activated_at=now,
         ))
-        miner.allocated_rigs.add(rig)
-    return created
+    miner.allocated_rigs.set([rigs_by_id[rig_id] for rig_id, _amount in normalized])
+    return created, previous_active
 
 
 def available_hashrate_for_sku(sku) -> Decimal:
