@@ -29,7 +29,7 @@ from apps.common.mailer import effective_email_backend, effective_from_email
 from apps.common.mailer import send_mail as send_panel_mail
 from apps.common.middleware import client_ip
 from apps.common.platform_settings import invalidate_platform_setting
-from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
 from apps.miners.allocations import (
@@ -60,6 +60,7 @@ from .serializers import (
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
     CpanelPhysicalAllocationLedgerItemSerializer,
+    CpanelFleetOperationsResponseSerializer,
     CpanelRigControlSerializer,
     CpanelRigFaultSerializer,
     CpanelRigSerializer,
@@ -1199,12 +1200,14 @@ class CpanelFleetOperationsView(CpanelAPIView):
             "Summarizes rig status, real telemetry freshness, collector errors and "
             "active maintenance. Simulator samples are never counted as real telemetry."
         ),
+        responses={200: CpanelFleetOperationsResponseSerializer},
     )
     def get(self, request):
         now = timezone.now()
         freshness_cutoff = now - timedelta(minutes=15)
         facilities = Facility.objects.prefetch_related(
             "rigs__telemetry",
+            "rigs__maintenance_windows",
             "maintenance_windows",
         ).order_by("code")
         facility_rows = []
@@ -1271,10 +1274,10 @@ class CpanelFleetOperationsView(CpanelAPIView):
                     "collector_status": rig.last_collector_status or "unknown",
                     "collector_at": rig.last_collector_at.isoformat() if rig.last_collector_at else None,
                     "collector_error": rig.last_collector_error if collector_error else "",
-                    "active_maintenance": rig.maintenance_windows.filter(
-                        started_at__lte=now,
-                        ended_at__isnull=True,
-                    ).exists(),
+                    "active_maintenance": any(
+                        window.started_at <= now and window.ended_at is None
+                        for window in rig.maintenance_windows.all()
+                    ),
                 })
 
             active_windows = [
