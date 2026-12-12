@@ -52,12 +52,12 @@ from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookE
 from .permissions import IsComplianceReviewer, IsStaff
 from .serializers import (
     AnnouncementSerializer,
+    CpanelLegacyAllocationReconcileSerializer,
+    CpanelLegacyAllocationResponseSerializer,
+    CpanelLegacyAllocationResultSerializer,
     CpanelMinerSerializer,
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
-    CpanelLegacyAllocationReconcileSerializer,
-    CpanelLegacyAllocationResultSerializer,
-    CpanelLegacyAllocationResponseSerializer,
     CpanelRigControlSerializer,
     CpanelRigFaultSerializer,
     CpanelRigSerializer,
