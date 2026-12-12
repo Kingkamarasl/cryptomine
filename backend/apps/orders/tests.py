@@ -20,7 +20,11 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import User, UserStatus
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
-from apps.miners.models import HardwareModule, MinerSku, VirtualMiner, VirtualMinerModule, VirtualMinerStatus
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus
+from apps.miners.models import (
+    HardwareModule, MinerRigAllocation, MinerRigAllocationStatus, MinerSku,
+    VirtualMiner, VirtualMinerModule, VirtualMinerStatus,
+)
 from apps.pricing.models import Asset
 
 from .models import (
@@ -78,6 +82,29 @@ class OrderFixtureMixin:
             sold_count=0,
             requires_kyc_tier=1,
             is_active=True,
+        )
+
+        self.facility = Facility.objects.create(
+            name="Test Mining Facility",
+            code="TEST-01",
+            country="IE",
+            status=FacilityStatus.OPERATIONAL,
+            capacity_kw=Decimal("100"),
+            contracted_kw=Decimal("100"),
+        )
+        self.rig = MiningRig.objects.create(
+            facility=self.facility,
+            name="Test SHA256 Rig",
+            serial_number="TEST-RIG-001",
+            make="Test",
+            model="Test ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("1000"),
+            sellable_hashrate_ths=Decimal("1000"),
+            power_draw_w=Decimal("3500"),
+            efficiency_jth=Decimal("3.5"),
+            status=RigStatus.ONLINE,
+            is_sellable=True,
         )
 
         self.module = HardwareModule.objects.create(
@@ -148,6 +175,7 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         self.assertFalse(created_again)
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(MinerRigAllocation.objects.filter(order=first).count(), 1)
 
     def test_kyc_tier_too_low_cannot_rent(self):
         self.user.kyc_tier = 0
@@ -355,6 +383,8 @@ class OrderCancelTests(OrderFixtureMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.CANCELLED)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
         self.assertEqual(self._balance(), Decimal("100"))
 
     def test_cancel_paid_order_refunds(self):
@@ -478,6 +508,11 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         self.assertTrue(
             self.user.virtual_miners.filter(order=order, sku=self.sku).exists()
         )
+        miner = self.user.virtual_miners.get(order=order)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(allocation.miner_id, miner.pk)
+        self.assertTrue(miner.allocated_rigs.filter(pk=self.rig.pk).exists())
 
     def test_fulfill_rental_quantity_and_term_create_active_miners(self):
         self._fund(Decimal("200"))
