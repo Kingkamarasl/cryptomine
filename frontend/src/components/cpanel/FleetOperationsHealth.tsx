@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { cpanelApi, type CpanelFleetOperations, type CpanelFleetOperationsFacility } from '../../lib/cpanel'
 import { formatHashrate } from '../../lib/format'
-import { Alert, Badge, Button, Card, CardHeader, SectionHeading } from '../ui'
+import { Alert, Badge, Button, Card, SectionHeading } from '../ui'
 import { StatusPill } from './primitives'
 
 function formatDate(value: string | null): string {
