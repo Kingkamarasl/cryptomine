@@ -40,6 +40,8 @@ interface RealSku {
   total_supply: number | null
   sold_count: number
   capacity_remaining: number | null
+  fleet_available_hashrate_ths: string
+  fleet_available_units: number
   marketing_summary: string
   platform_fee_bps: number
   hardware_class: 'asic' | 'gpu' | 'cpu'
@@ -76,7 +78,7 @@ function RealMarketplace() {
   return (
     <div className="space-y-6">
       <SectionHeading title="Miner marketplace"><Badge tone="success">Live catalogue</Badge></SectionHeading>
-      <Alert tone="info" title="Contracts on hardware we operate, not a yield product">Hashrate and capacity come from active SKUs; earnings are variable shares of realised fleet output after costs.</Alert>
+      <Alert tone="info" title="Contracts backed by our operating fleet">Availability is calculated from online, sellable physical rigs after existing reservations. Checkout rechecks and reserves capacity; earnings remain variable shares of realised fleet output after costs.</Alert>
       {skusQuery.isLoading ? <Card><p className="text-sm text-text-secondary">Loading catalogue…</p></Card> : null}
       {skusQuery.error ? <Alert tone="danger" title="Catalogue unavailable">{String(skusQuery.error)}</Alert> : null}
       {!skusQuery.isLoading && !skusQuery.error && skus.length === 0 ? <Card><p className="text-sm text-text-secondary">No active miner SKUs are currently listed.</p></Card> : null}
@@ -107,7 +109,7 @@ function RealMarketplace() {
       <div className="grid gap-5 lg:grid-cols-3">
         {visibleSkus.map((sku) => {
           const projection = projections.find((item) => item.sku.id === sku.id)
-          const soldOut = sku.capacity_remaining === 0
+          const soldOut = sku.fleet_available_units <= 0
           const tierLocked = tier < sku.requires_kyc_tier
           const profile = hardwareProfile(sku.hardware_class)
           return (
@@ -126,11 +128,11 @@ function RealMarketplace() {
               </div>
               <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{sku.name}</h2></div><p className="mt-0.5 text-xs text-text-muted">{sku.algorithm} · rewards in {sku.reward_asset}</p>{sku.reference_hardware ? <p className="mt-1 text-xs text-text-secondary">Modelled on {sku.reference_hardware}</p> : null}</div>{soldOut ? <Badge tone="danger">Sold out</Badge> : null}</div>
               <p className="mt-3 text-sm leading-relaxed text-text-secondary">{sku.marketing_summary || sku.description}</p>
-              <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border-subtle py-4"><div><dt className="text-xs text-text-muted">Virtual capacity</dt><dd className="mt-0.5 text-sm font-semibold">{formatHashrate(sku.base_hashrate_ths)}</dd></div><div><dt className="text-xs text-text-muted">Power</dt><dd className="mt-0.5 text-sm font-semibold">{formatPower(sku.base_power_w)}</dd></div><div><dt className="text-xs text-text-muted">Efficiency</dt><dd className="mt-0.5 text-sm font-semibold">{Number(sku.base_efficiency_jth).toFixed(1)} J/TH</dd></div><div><dt className="text-xs text-text-muted">Fee</dt><dd className="mt-0.5 text-sm font-semibold">{formatBps(sku.platform_fee_bps)}</dd></div></dl>
+              <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border-subtle py-4"><div><dt className="text-xs text-text-muted">Contract hashrate</dt><dd className="mt-0.5 text-sm font-semibold">{formatHashrate(sku.base_hashrate_ths)}</dd></div><div><dt className="text-xs text-text-muted">Power</dt><dd className="mt-0.5 text-sm font-semibold">{formatPower(sku.base_power_w)}</dd></div><div><dt className="text-xs text-text-muted">Efficiency</dt><dd className="mt-0.5 text-sm font-semibold">{Number(sku.base_efficiency_jth).toFixed(1)} J/TH</dd></div><div><dt className="text-xs text-text-muted">Fee</dt><dd className="mt-0.5 text-sm font-semibold">{formatBps(sku.platform_fee_bps)}</dd></div></dl>
 
               {projection ? <div className="mt-4 rounded-lg border border-border-subtle p-4"><p className="text-xs uppercase text-text-muted">Projected net / day · {projection.confidence}</p><p className="mt-1 text-lg font-semibold">{formatCrypto(projection.projected_daily_net, { symbol: projection.asset.symbol, decimals: projection.asset.decimals ?? 8 })}</p><p className="text-xs text-text-secondary">Range {formatCrypto(projection.min_daily_net, { symbol: projection.asset.symbol, decimals: projection.asset.decimals ?? 8 })}–{formatCrypto(projection.max_daily_net, { symbol: projection.asset.symbol, decimals: projection.asset.decimals ?? 8 })}</p></div> : null}
 
-              <div className="mt-4"><div className="flex justify-between text-xs"><span className="text-text-muted">Capacity</span><span>{sku.total_supply ? `${sku.capacity_remaining ?? 0} of ${sku.total_supply} left` : 'Fleet-limited'}</span></div></div>
+              <div className="mt-4"><div className="flex justify-between text-xs"><span className="text-text-muted">Available physical capacity</span><span>{formatHashrate(sku.fleet_available_hashrate_ths)}</span></div><p className="mt-1 text-xs text-text-muted">{sku.fleet_available_units} indicative contract unit{sku.fleet_available_units === 1 ? '' : 's'} available · revalidated at checkout</p></div>
               <div className="mt-auto pt-5"><div className="mb-3 flex justify-between gap-3"><span className="text-xs">{sku.rental_price} {sku.rental_asset}</span><span className="font-semibold">{sku.billing_period}</span></div><div className="flex gap-2"><Button className="flex-1" disabled={soldOut} onClick={() => navigate(tierLocked ? '/verify' : `/checkout/${sku.id}`)} icon={<IconBolt />}>{soldOut ? 'Sold out' : tierLocked ? 'Verify to rent' : 'Rent now'}</Button><Button variant="secondary" onClick={() => navigate(`/marketplace/${sku.id}`)}>Details</Button></div></div>
             </Card>
           )

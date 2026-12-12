@@ -1,10 +1,18 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.accounts.models import UserStatus
 from apps.fleet.models import MiningRig
-from apps.miners.models import BillingPeriod, MinerSku, RewardMode, VirtualMiner, VirtualMinerStatus
+from apps.miners.models import (
+    BillingPeriod,
+    MinerRigAllocationStatus,
+    MinerSku,
+    RewardMode,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
 from apps.pricing.models import Asset
 
 
@@ -450,6 +458,8 @@ class CpanelRigSerializer(serializers.ModelSerializer):
     facility_name = serializers.CharField(source="facility.name", read_only=True)
     facility_country = serializers.CharField(source="facility.country", read_only=True)
     allocated_miner_count = serializers.SerializerMethodField(read_only=True)
+    active_allocated_hashrate_ths = serializers.SerializerMethodField(read_only=True)
+    reserved_hashrate_ths = serializers.SerializerMethodField(read_only=True)
     telemetry_secret_configured = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
@@ -481,6 +491,8 @@ class CpanelRigSerializer(serializers.ModelSerializer):
             "sellable_hashrate_ths",
             "sim_state",
             "allocated_miner_count",
+            "active_allocated_hashrate_ths",
+            "reserved_hashrate_ths",
             "collector_url",
             "telemetry_secret_configured",
             "last_collector_at",
@@ -496,6 +508,18 @@ class CpanelRigSerializer(serializers.ModelSerializer):
 
     def get_allocated_miner_count(self, obj: MiningRig) -> int:
         return obj.allocated_miners.count()
+
+    def _allocation_total(self, obj: MiningRig, status_value: str) -> str:
+        total = obj.capacity_allocations.filter(status=status_value).aggregate(
+            total=Sum("reserved_hashrate_ths")
+        )["total"] or Decimal("0")
+        return str(total)
+
+    def get_active_allocated_hashrate_ths(self, obj: MiningRig) -> str:
+        return self._allocation_total(obj, MinerRigAllocationStatus.ACTIVE)
+
+    def get_reserved_hashrate_ths(self, obj: MiningRig) -> str:
+        return self._allocation_total(obj, MinerRigAllocationStatus.RESERVED)
 
     def get_telemetry_secret_configured(self, obj: MiningRig) -> bool:
         return bool(obj.telemetry_secret)
@@ -541,3 +565,77 @@ class CpanelRigFaultSerializer(serializers.Serializer):
     fault_board = serializers.IntegerField(min_value=0, max_value=2, required=False, allow_null=True)
     fault_details = serializers.CharField(max_length=255, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=255, allow_blank=False)
+
+class CpanelLegacyAllocationCurrentRigSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    serial_number = serializers.CharField()
+    facility_code = serializers.CharField()
+    status = serializers.CharField()
+    allocated_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    conservative_legacy_claim = serializers.BooleanField()
+
+
+class CpanelLegacyAllocationMinerSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    user_email = serializers.EmailField()
+    miner_name = serializers.CharField(allow_blank=True)
+    sku_name = serializers.CharField()
+    algorithm = serializers.CharField()
+    status = serializers.CharField()
+    effective_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    expires_at = serializers.DateTimeField(allow_null=True)
+    created_at = serializers.DateTimeField()
+    current_rigs = CpanelLegacyAllocationCurrentRigSerializer(many=True)
+
+
+class CpanelPhysicalRigCandidateSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    serial_number = serializers.CharField()
+    facility_code = serializers.CharField()
+    facility_name = serializers.CharField()
+    country = serializers.CharField()
+    algorithm = serializers.CharField()
+    status = serializers.CharField()
+    fresh_real_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    committed_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    available_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    telemetry_source = serializers.CharField()
+
+class CpanelLegacyAllocationResponseSerializer(serializers.Serializer):
+    unbacked_miners = CpanelLegacyAllocationMinerSerializer(many=True)
+    eligible_rigs = CpanelPhysicalRigCandidateSerializer(many=True)
+    selected_miner_id = serializers.UUIDField(allow_null=True)
+    manual_review_required = serializers.IntegerField()
+
+class CpanelLegacyAllocationItemSerializer(serializers.Serializer):
+    rig_id = serializers.UUIDField()
+    hashrate_ths = serializers.DecimalField(
+        max_digits=38,
+        decimal_places=18,
+        min_value=Decimal("0.000000000000000001"),
+    )
+
+class CpanelLegacyAllocationReconcileSerializer(serializers.Serializer):
+    allocations = CpanelLegacyAllocationItemSerializer(many=True, allow_empty=False)
+    reason = serializers.CharField(max_length=255, allow_blank=False)
+
+    def validate(self, attrs):
+        rig_ids = [item["rig_id"] for item in attrs["allocations"]]
+        if len(rig_ids) != len(set(rig_ids)):
+            raise serializers.ValidationError({"allocations": "A physical rig can appear only once."})
+        return attrs
+
+class CpanelLegacyAllocationResultItemSerializer(serializers.Serializer):
+    allocation_id = serializers.UUIDField()
+    rig_id = serializers.UUIDField()
+    rig_name = serializers.CharField()
+    hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+
+class CpanelLegacyAllocationResultSerializer(serializers.Serializer):
+    miner_id = serializers.UUIDField()
+    status = serializers.CharField()
+    effective_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    allocated_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    allocations = CpanelLegacyAllocationResultItemSerializer(many=True)

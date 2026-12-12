@@ -29,16 +29,33 @@ from apps.common.mailer import effective_email_backend, effective_from_email
 from apps.common.mailer import send_mail as send_panel_mail
 from apps.common.middleware import client_ip
 from apps.common.platform_settings import invalidate_platform_setting
-from apps.fleet.models import Facility, MiningRig
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
-from apps.miners.models import MinerEvent, MinerEventType, MinerSku, VirtualMiner, VirtualMinerStatus
+from apps.miners.allocations import (
+    miner_has_complete_physical_backing,
+    physical_rig_capacity_snapshot,
+    reconcile_legacy_miner_backing,
+    release_miner_allocations,
+)
+from apps.miners.models import (
+    MinerEvent,
+    MinerEventType,
+    MinerRigAllocation,
+    MinerRigAllocationStatus,
+    MinerSku,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
 from apps.wallets.fystack import effective_fystack_config
 from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookEvent, Withdrawal, WithdrawalStatus
 
 from .permissions import IsComplianceReviewer, IsStaff
 from .serializers import (
     AnnouncementSerializer,
+    CpanelLegacyAllocationReconcileSerializer,
+    CpanelLegacyAllocationResponseSerializer,
+    CpanelLegacyAllocationResultSerializer,
     CpanelMinerSerializer,
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
@@ -643,6 +660,18 @@ class CpanelMinersView(CpanelAPIView):
             )
 
         status_value = data.pop("status", VirtualMinerStatus.PROVISIONING)
+        is_sandbox = data.pop("is_sandbox", False)
+        if not is_sandbox and status_value != VirtualMinerStatus.PROVISIONING:
+            return Response(
+                {
+                    "error": {
+                        "code": "physical_capacity_required",
+                        "message": "A real earning miner must be created through a paid order with a physical rig reservation.",
+                        "details": {},
+                    }
+                },
+                status=409,
+            )
         now = timezone.now()
         started_at = data.pop("started_at", None)
         if status_value == VirtualMinerStatus.ACTIVE and started_at is None:
@@ -672,7 +701,7 @@ class CpanelMinersView(CpanelAPIView):
             expires_at=data.pop("expires_at", None),
             notes=data.pop("notes", ""),
             allocation_note=data.pop("allocation_note", ""),
-            is_sandbox=data.pop("is_sandbox", False),
+            is_sandbox=is_sandbox,
         )
 
         MinerEvent.objects.create(
@@ -702,6 +731,326 @@ class CpanelMinersView(CpanelAPIView):
             reason=reason,
         )
         return Response(CpanelMinerSerializer(miner).data, status=status.HTTP_201_CREATED)
+
+
+class CpanelLegacyAllocationReconciliationView(CpanelAPIView):
+    """List unbacked legacy miners and eligible real rigs for manual reconciliation."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="List legacy miners needing physical backing",
+        parameters=[
+            OpenApiParameter(
+                name="miner_id",
+                type=OpenApiTypes.UUID,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="When supplied, include eligible physical rigs for this unbacked miner.",
+            )
+        ],
+        responses={200: CpanelLegacyAllocationResponseSerializer},
+    )
+    def get(self, request):
+        now = timezone.now()
+        statuses = (
+            VirtualMinerStatus.ACTIVE,
+            VirtualMinerStatus.PAUSED,
+            VirtualMinerStatus.SUSPENDED,
+        )
+        miners = list(
+            VirtualMiner.objects.filter(is_sandbox=False, status__in=statuses)
+            .select_related("user", "sku")
+            .prefetch_related("allocated_rigs")
+            .order_by("created_at")
+        )
+
+        reconcilable = []
+        manual_review_required = 0
+        for miner in miners:
+            if miner.expires_at is not None and miner.expires_at <= now:
+                manual_review_required += 1
+                continue
+            if MinerRigAllocation.objects.filter(
+                miner=miner,
+                status=MinerRigAllocationStatus.RESERVED,
+            ).exists():
+                manual_review_required += 1
+                continue
+            if not miner_has_complete_physical_backing(miner):
+                reconcilable.append(miner)
+
+        selected_miner_id = request.query_params.get("miner_id")
+        selected_miner = next(
+            (miner for miner in reconcilable if str(miner.pk) == str(selected_miner_id)),
+            None,
+        )
+        if selected_miner_id and selected_miner is None:
+            return Response(
+                {"detail": "This contract is not available for physical backing reconciliation."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        eligible_rigs = []
+        current_active_by_rig: dict[str, Decimal] = {}
+        current_rigs_payload = []
+        if selected_miner:
+            current_allocations = list(
+                MinerRigAllocation.objects.filter(
+                    miner=selected_miner,
+                    status=MinerRigAllocationStatus.ACTIVE,
+                ).select_related("rig__facility")
+                .order_by("rig__facility__code", "rig__name")
+            )
+            for allocation in current_allocations:
+                rig_key = str(allocation.rig_id)
+                current_active_by_rig[rig_key] = (
+                    current_active_by_rig.get(rig_key, Decimal("0"))
+                    + Decimal(allocation.reserved_hashrate_ths)
+                )
+
+            linked_rigs = {
+                str(rig.pk): rig
+                for rig in selected_miner.allocated_rigs.select_related("facility").all()
+            }
+            for allocation in current_allocations:
+                linked_rigs[str(allocation.rig_id)] = allocation.rig
+
+            for rig_id, rig in sorted(
+                linked_rigs.items(),
+                key=lambda item: (item[1].facility.code, item[1].name),
+            ):
+                current_amount = current_active_by_rig.get(rig_id)
+                conservative_legacy_claim = current_amount is None
+                if conservative_legacy_claim:
+                    current_amount = Decimal(selected_miner.effective_hashrate_ths)
+                current_rigs_payload.append(
+                    {
+                        "id": rig.pk,
+                        "name": rig.name,
+                        "serial_number": rig.serial_number,
+                        "facility_code": rig.facility.code,
+                        "status": rig.status,
+                        "allocated_hashrate_ths": current_amount,
+                        "conservative_legacy_claim": conservative_legacy_claim,
+                    }
+                )
+
+            rigs = MiningRig.objects.select_related("facility").filter(
+                algorithm__iexact=selected_miner.algorithm,
+                status=RigStatus.ONLINE,
+                is_sellable=True,
+                sellable_hashrate_ths__gt=0,
+                retired_at__isnull=True,
+                facility__status=FacilityStatus.OPERATIONAL,
+            ).order_by("facility__code", "name")
+            for rig in rigs:
+                capacity = physical_rig_capacity_snapshot(
+                    rig,
+                    now=now,
+                    exclude_miner_id=selected_miner.pk,
+                )
+                if capacity is None:
+                    continue
+                own_previous = current_active_by_rig.get(str(rig.pk), Decimal("0"))
+                available = max(
+                    Decimal("0"),
+                    capacity["sellable_hashrate_ths"]
+                    - capacity["committed_hashrate_ths"]
+                    + own_previous,
+                )
+                if available <= 0:
+                    continue
+                latest_real = RigTelemetry.objects.filter(
+                    rig=rig,
+                    source__in=("rig_agent", "rig_http"),
+                    recorded_at__gte=now - timedelta(minutes=15),
+                    recorded_at__lte=now,
+                    is_mining=True,
+                    hashrate_ths__gt=0,
+                ).order_by("-recorded_at").first()
+                if latest_real is None:
+                    continue
+                eligible_rigs.append(
+                    {
+                        "id": rig.pk,
+                        "name": rig.name,
+                        "serial_number": rig.serial_number,
+                        "facility_code": rig.facility.code,
+                        "facility_name": rig.facility.name,
+                        "country": rig.facility.country,
+                        "algorithm": rig.algorithm,
+                        "status": rig.status,
+                        "fresh_real_hashrate_ths": capacity["fresh_real_hashrate_ths"],
+                        "committed_hashrate_ths": max(
+                            Decimal("0"),
+                            capacity["committed_hashrate_ths"] - own_previous,
+                        ),
+                        "available_hashrate_ths": available,
+                        "telemetry_source": latest_real.source,
+                    }
+                )
+
+        payload = {
+            "unbacked_miners": [
+                {
+                    "id": miner.pk,
+                    "user_email": miner.user.email,
+                    "miner_name": miner.name,
+                    "sku_name": miner.sku.name,
+                    "algorithm": miner.algorithm,
+                    "status": miner.status,
+                    "effective_hashrate_ths": miner.effective_hashrate_ths,
+                    "expires_at": miner.expires_at,
+                    "created_at": miner.created_at,
+                    "current_rigs": (
+                        current_rigs_payload if selected_miner and miner.pk == selected_miner.pk else []
+                    ),
+                }
+                for miner in reconcilable
+            ],
+            "eligible_rigs": eligible_rigs,
+            "selected_miner_id": selected_miner_id,
+            "manual_review_required": manual_review_required,
+        }
+        response_serializer = CpanelLegacyAllocationResponseSerializer(data=payload)
+        response_serializer.is_valid(raise_exception=True)
+        return Response(response_serializer.data)
+
+
+class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
+    """Apply a reviewed, exact-TH/s mapping for an existing unlinked contract."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="Reconcile a legacy miner to physical rigs",
+        request=CpanelLegacyAllocationReconcileSerializer,
+        responses={200: CpanelLegacyAllocationResultSerializer},
+    )
+    @transaction.atomic
+    def post(self, request, miner_id):
+        serializer = CpanelLegacyAllocationReconcileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        miner = (
+            VirtualMiner.objects.select_for_update()
+            .select_related("user")
+            .filter(pk=miner_id)
+            .first()
+        )
+        if miner is None:
+            return Response({"detail": "Miner not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        previous_allocations = list(
+            MinerRigAllocation.objects.filter(
+                miner=miner,
+                status=MinerRigAllocationStatus.ACTIVE,
+            ).select_related("rig__facility").order_by("rig__facility__code", "rig__name")
+        )
+        previous_by_rig = {
+            str(row.rig_id): Decimal("0") for row in previous_allocations
+        }
+        for row in previous_allocations:
+            previous_by_rig[str(row.rig_id)] += Decimal(row.reserved_hashrate_ths)
+        previous_rigs = {
+            str(rig.pk): rig
+            for rig in miner.allocated_rigs.select_related("facility").all()
+        }
+        for row in previous_allocations:
+            previous_rigs[str(row.rig_id)] = row.rig
+        before_mapping = [
+            {
+                "rig_id": rig_id,
+                "rig_name": rig.name,
+                "serial_number": rig.serial_number,
+                "hashrate_ths": str(
+                    previous_by_rig.get(rig_id)
+                    or Decimal(miner.effective_hashrate_ths)
+                ),
+                "conservative_legacy_claim": rig_id not in previous_by_rig,
+            }
+            for rig_id, rig in previous_rigs.items()
+        ]
+        before = {
+            "status": miner.status,
+            "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+            "physical_allocations": before_mapping,
+        }
+        allocations, released_allocations = reconcile_legacy_miner_backing(
+            miner.pk,
+            [
+                {
+                    "rig_id": item["rig_id"],
+                    "hashrate_ths": item["hashrate_ths"],
+                }
+                for item in data["allocations"]
+            ],
+            reason=data["reason"],
+        )
+        miner.refresh_from_db()
+        allocation_state = [
+            {
+                "allocation_id": str(item.pk),
+                "rig_id": str(item.rig_id),
+                "rig_name": item.rig.name,
+                "hashrate_ths": str(item.reserved_hashrate_ths),
+            }
+            for item in allocations
+        ]
+        released_state = [
+            {
+                "allocation_id": str(item.pk),
+                "rig_id": str(item.rig_id),
+                "rig_name": item.rig.name,
+                "hashrate_ths": str(item.reserved_hashrate_ths),
+            }
+            for item in released_allocations
+        ]
+        MinerEvent.objects.create(
+            miner=miner,
+            event_type=MinerEventType.RIG_REALLOCATED,
+            description="Physical backing was reviewed and updated by the fleet operations team.",
+            data={
+                "action": "legacy_allocation_reconciled",
+                "previous_allocations": before_mapping,
+                "released_allocation_rows": released_state,
+                "allocations": allocation_state,
+                "reason": data["reason"],
+            },
+            actor=request.user,
+            visible_to_customer=True,
+        )
+        audit(
+            request,
+            category=StaffActionCategory.FLEET,
+            action="miner.physical_allocation_reconciled",
+            description=f"Reconciled physical backing for miner {miner.pk} ({miner.user.email}).",
+            target_model="miners.VirtualMiner",
+            target_id=miner.pk,
+            target_user=miner.user,
+            before=before,
+            after={
+                "status": miner.status,
+                "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+                "physical_allocations": allocation_state,
+                "released_allocation_rows": released_state,
+            },
+            reason=data["reason"],
+        )
+        return Response(
+            {
+                "miner_id": str(miner.pk),
+                "status": miner.status,
+                "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+                "allocated_hashrate_ths": str(
+                    sum((item.reserved_hashrate_ths for item in allocations), Decimal("0"))
+                ),
+                "allocations": allocation_state,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class CpanelMinerDetailView(CpanelAPIView):
@@ -734,6 +1083,17 @@ class CpanelMinerDetailView(CpanelAPIView):
 
         before = _miner_audit_state(miner)
         status_changed = "status" in data and data["status"] != miner.status
+        if data.get("status") == VirtualMinerStatus.ACTIVE and not miner_has_complete_physical_backing(miner):
+            return Response(
+                {
+                    "error": {
+                        "code": "physical_capacity_required",
+                        "message": "A miner can only be activated when its full hashrate is backed by healthy physical rigs with fresh real telemetry.",
+                        "details": {},
+                    }
+                },
+                status=409,
+            )
         update_fields = set(data)
         for field, value in data.items():
             setattr(miner, field, value)
@@ -751,6 +1111,9 @@ class CpanelMinerDetailView(CpanelAPIView):
                 update_fields.add("started_at")
 
         miner.save(update_fields=[*sorted(update_fields), "updated_at"])
+
+        if status_changed and miner.status in (VirtualMinerStatus.EXPIRED, VirtualMinerStatus.TERMINATED):
+            release_miner_allocations(miner, reason=f"contract_{miner.status}")
 
         if status_changed:
             event_type = MINER_STATUS_EVENTS[miner.status]

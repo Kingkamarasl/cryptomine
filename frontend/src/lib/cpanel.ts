@@ -471,6 +471,8 @@ export interface CpanelRig {
   sellable_hashrate_ths: string
   sim_state: Record<string, unknown>
   allocated_miner_count: number
+  active_allocated_hashrate_ths: string
+  reserved_hashrate_ths: string
   collector_url?: string
   telemetry_secret_configured?: boolean
   last_collector_at?: string | null
@@ -481,6 +483,69 @@ export interface CpanelRig {
   deployed_at: string | null
   created_at: string
   updated_at: string
+}
+
+export interface LegacyAllocationCurrentRig {
+  id: string
+  name: string
+  serial_number: string
+  facility_code: string
+  status: string
+  allocated_hashrate_ths: string
+  conservative_legacy_claim: boolean
+}
+
+export interface LegacyAllocationMiner {
+  id: string
+  user_email: string
+  miner_name: string
+  sku_name: string
+  algorithm: string
+  status: string
+  effective_hashrate_ths: string
+  expires_at: string | null
+  created_at: string
+  current_rigs: LegacyAllocationCurrentRig[]
+}
+
+export interface LegacyAllocationRigCandidate {
+  id: string
+  name: string
+  serial_number: string
+  facility_code: string
+  facility_name: string
+  country: string
+  algorithm: string
+  status: string
+  fresh_real_hashrate_ths: string
+  committed_hashrate_ths: string
+  available_hashrate_ths: string
+  telemetry_source: string
+}
+
+export interface LegacyAllocationQueue {
+  unbacked_miners: LegacyAllocationMiner[]
+  eligible_rigs: LegacyAllocationRigCandidate[]
+  selected_miner_id: string | null
+  manual_review_required: number
+}
+
+export interface LegacyAllocationInput {
+  allocations: { rig_id: string; hashrate_ths: string }[]
+  reason: string
+}
+
+export interface LegacyAllocationResult {
+  miner_id: string
+  status: string
+  effective_hashrate_ths: string
+  allocated_hashrate_ths: string
+  allocations: {
+    allocation_id: string
+    rig_id: string
+    rig_name: string
+    hashrate_ths: string
+  }[]
 }
 
 export interface CpanelRigControlParams {
@@ -564,6 +629,15 @@ export const cpanelApi = {
     api.patch<CpanelMinerSku>(`/backoffice/cpanel/miner-skus/${id}/`, payload),
   rigs: (params: { status?: string; facility?: string; algorithm?: string; search?: string } = {}) =>
     api.get<CpanelRig[]>('/backoffice/cpanel/rigs/', { query: params }),
+  legacyAllocationQueue: (minerId?: string) =>
+    api.get<LegacyAllocationQueue>('/backoffice/cpanel/allocations/reconciliation/', {
+      query: { miner_id: minerId },
+    }),
+  reconcileLegacyAllocations: (minerId: string, payload: LegacyAllocationInput) =>
+    api.post<LegacyAllocationResult>(
+      `/backoffice/cpanel/allocations/reconciliation/${minerId}/`,
+      payload,
+    ),
   updateRigControls: (id: string, payload: CpanelRigControlParams) =>
     api.patch<CpanelRig>(`/backoffice/cpanel/rigs/${id}/`, payload),
   injectRigFault: (id: string, payload: CpanelRigFaultParams) =>

@@ -5,6 +5,7 @@ from celery import shared_task
 from django.db import transaction
 from django.utils import timezone
 
+from .allocations import release_miner_allocations
 from .models import MinerEvent, MinerEventType, VirtualMiner, VirtualMinerStatus
 
 logger = logging.getLogger("apps.miners.tasks")
@@ -28,6 +29,7 @@ def expire_virtual_miners() -> dict:
             expires_at = miner.expires_at
             miner.status = VirtualMinerStatus.EXPIRED
             miner.save(update_fields=["status", "updated_at"])
+            release_miner_allocations(miner, reason="contract_expired")
             MinerEvent.objects.create(
                 miner=miner,
                 event_type=MinerEventType.EXPIRED,

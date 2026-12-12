@@ -173,7 +173,7 @@ export function RigAdmin({ search = '' }: RigAdminProps) {
     <div className="mt-6 space-y-6">
       <div>
         <SectionHeading title="Fleet rigs" />
-        <p className="-mt-3 text-sm text-text-secondary">Physical rigs, operating state and simulated telemetry</p>
+        <p className="-mt-3 text-sm text-text-secondary">Physical rigs, collector provenance and customer capacity allocations</p>
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -331,7 +331,10 @@ export function RigAdmin({ search = '' }: RigAdminProps) {
                       ) : null}
                     </td>
                     <td className="py-3 text-text-primary font-mono">
-                      {rig.measured_hashrate_ths} TH/s
+                      <div>{rig.measured_hashrate_ths} TH/s measured</div>
+                      <div className="mt-1 text-[10px] font-sans text-text-muted">
+                        {rig.active_allocated_hashrate_ths} active · {rig.reserved_hashrate_ths} reserved TH/s
+                      </div>
                     </td>
                     <td className="py-3 text-text-right text-text-secondary">
                       {rig.allocated_miner_count}

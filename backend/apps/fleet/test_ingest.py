@@ -292,9 +292,11 @@ class SimulatorPrecedenceTests(IngestFixtureMixin, TestCase):
         result = simulate_rig()
 
         self.assertEqual(result["simulated"], 0)
-        # An explicit single-rig tick still runs (operator request).
+        # Explicit operator-triggered ticks must also preserve fresh real telemetry.
         explicit = simulate_rig(rig_id=str(rig.pk))
-        self.assertEqual(explicit["simulated"], 1)
+        self.assertEqual(explicit["simulated"], 0)
+        self.assertEqual(explicit["skipped_real"], 1)
+        self.assertFalse(RigTelemetry.objects.filter(rig=rig, source="simulator").exists())
 
     def test_stale_real_telemetry_falls_back_to_simulator(self):
         rig = self.make_rig()

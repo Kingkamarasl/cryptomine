@@ -18,9 +18,20 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User, UserStatus
+from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
-from apps.miners.models import HardwareModule, MinerSku, VirtualMiner, VirtualMinerModule, VirtualMinerStatus
+from apps.miners.allocations import PhysicalCapacityError
+from apps.miners.models import (
+    HardwareModule,
+    MinerRigAllocation,
+    MinerRigAllocationStatus,
+    MinerSku,
+    VirtualMiner,
+    VirtualMinerModule,
+    VirtualMinerStatus,
+)
+from apps.miners.tasks import expire_virtual_miners
 from apps.pricing.models import Asset
 
 from .models import (
@@ -80,6 +91,37 @@ class OrderFixtureMixin:
             is_active=True,
         )
 
+        self.facility = Facility.objects.create(
+            name="Test Mining Facility",
+            code="TEST-01",
+            country="IE",
+            status=FacilityStatus.OPERATIONAL,
+            capacity_kw=Decimal("100"),
+            contracted_kw=Decimal("100"),
+        )
+        self.rig = MiningRig.objects.create(
+            facility=self.facility,
+            name="Test SHA256 Rig",
+            serial_number="TEST-RIG-001",
+            make="Test",
+            model="Test ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("1000"),
+            sellable_hashrate_ths=Decimal("1000"),
+            power_draw_w=Decimal("3500"),
+            efficiency_jth=Decimal("3.5"),
+            status=RigStatus.ONLINE,
+            is_sellable=True,
+        )
+        RigTelemetry.objects.create(
+            rig=self.rig,
+            hashrate_ths=Decimal("1000"),
+            power_actual_w=Decimal("3500"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="rig_agent",
+        )
+
         self.module = HardwareModule.objects.create(
             name="GPU Boost Mk I",
             slug="gpu-boost-mk-i",
@@ -134,6 +176,102 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         self.assertIsNotNone(order.order_number)
         self.assertIsNotNone(order.idempotency_key)
 
+    def test_rental_requires_online_sellable_physical_capacity(self):
+        self.rig.status = RigStatus.OFFLINE
+        self.rig.save(update_fields=["status", "updated_at"])
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
+    def test_capacity_reservation_is_atomic_when_quantity_exceeds_fleet(self):
+        self.rig.sellable_hashrate_ths = Decimal("150")
+        self.rig.save(update_fields=["sellable_hashrate_ths", "updated_at"])
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=2)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
+    def test_simulator_telemetry_never_counts_as_physical_availability(self):
+        RigTelemetry.objects.filter(rig=self.rig, source="rig_agent").delete()
+        RigTelemetry.objects.create(
+            rig=self.rig,
+            hashrate_ths=Decimal("1000"),
+            power_actual_w=Decimal("3500"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="simulator",
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
+    def test_stale_real_telemetry_does_not_count_as_available_capacity(self):
+        RigTelemetry.objects.filter(rig=self.rig, source="rig_agent").update(
+            recorded_at=timezone.now() - datetime.timedelta(minutes=16)
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
+    def test_active_maintenance_window_excludes_rig(self):
+        MaintenanceWindow.objects.create(
+            rig=self.rig,
+            reason="Scheduled service",
+            category="planned",
+            started_at=timezone.now() - datetime.timedelta(minutes=1),
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
+    def test_one_contract_can_be_backed_by_multiple_physical_rigs(self):
+        self.rig.sellable_hashrate_ths = Decimal("50")
+        self.rig.save(update_fields=["sellable_hashrate_ths", "updated_at"])
+        RigTelemetry.objects.filter(rig=self.rig).update(hashrate_ths=Decimal("50"))
+        second = MiningRig.objects.create(
+            facility=self.facility,
+            name="Second Test SHA256 Rig",
+            serial_number="TEST-RIG-002",
+            make="Test",
+            model="Test ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("50"),
+            sellable_hashrate_ths=Decimal("50"),
+            power_draw_w=Decimal("175"),
+            efficiency_jth=Decimal("3.5"),
+            status=RigStatus.ONLINE,
+            is_sellable=True,
+        )
+        RigTelemetry.objects.create(
+            rig=second,
+            hashrate_ths=Decimal("50"),
+            power_actual_w=Decimal("175"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="rig_agent",
+        )
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        rows = list(MinerRigAllocation.objects.filter(order=order).order_by("rig_id"))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sum((row.reserved_hashrate_ths for row in rows), Decimal("0")), Decimal("100"))
+
+    def test_legacy_active_m2m_claim_blocks_unreconciled_rig(self):
+        legacy = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm="sha256",
+            reward_asset=self.asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.ACTIVE,
+            started_at=timezone.now(),
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        legacy.allocated_rigs.add(self.rig)
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
     def test_create_order_is_idempotent_on_replay(self):
         first, created = create_order(
             self.user, OrderType.RENTAL, sku=self.sku,
@@ -148,6 +286,46 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         self.assertFalse(created_again)
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(MinerRigAllocation.objects.filter(order=first).count(), 1)
+
+    def test_hashrate_upgrade_reserves_incremental_physical_capacity(self):
+        self.module.hashrate_bonus_ths = Decimal("25")
+        self.module.max_per_miner = 2
+        self.module.save(update_fields=["hashrate_bonus_ths", "max_per_miner", "updated_at"])
+        miner = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm=self.sku.algorithm,
+            reward_asset=self.sku.reward_asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.PROVISIONING,
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        order, _created = create_order(
+            self.user, OrderType.UPGRADE, module=self.module, miner=miner, quantity=2,
+        )
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RESERVED)
+        self.assertEqual(allocation.reserved_hashrate_ths, Decimal("50"))
+
+    def test_upgrade_cannot_be_sold_without_incremental_fleet_capacity(self):
+        self.module.hashrate_bonus_ths = Decimal("1001")
+        self.module.save(update_fields=["hashrate_bonus_ths", "updated_at"])
+        miner = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm=self.sku.algorithm,
+            reward_asset=self.sku.reward_asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.PROVISIONING,
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.UPGRADE, module=self.module, miner=miner, quantity=1)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
 
     def test_kyc_tier_too_low_cannot_rent(self):
         self.user.kyc_tier = 0
@@ -197,7 +375,7 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
     def test_upgrade_order(self):
         vm = VirtualMiner.objects.create(
             user=self.user, sku=self.sku, name="Ada's Miner",
-            status="active", algorithm="sha256",
+            status=VirtualMinerStatus.PROVISIONING, algorithm="sha256",
             reward_asset=self.asset, base_hashrate_ths=Decimal("100"),
             effective_hashrate_ths=Decimal("100"),
             expires_at=timezone.now() + datetime.timedelta(days=30),
@@ -307,6 +485,8 @@ class OrderPaymentTests(OrderFixtureMixin, APITestCase):
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.PAID)
         self.assertIsNotNone(order.paid_at)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RESERVED)
         self.assertEqual(self._balance(), before - Decimal("50"))
         self.assertEqual(self._revenue(), Decimal("50"))
 
@@ -355,6 +535,8 @@ class OrderCancelTests(OrderFixtureMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.CANCELLED)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
         self.assertEqual(self._balance(), Decimal("100"))
 
     def test_cancel_paid_order_refunds(self):
@@ -370,6 +552,8 @@ class OrderCancelTests(OrderFixtureMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.REFUNDED)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
         self.assertEqual(self._balance(), before + Decimal("50"))
         self.assertIn("changed my mind", order.cancellation_reason)
 
@@ -478,6 +662,29 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         self.assertTrue(
             self.user.virtual_miners.filter(order=order, sku=self.sku).exists()
         )
+        miner = self.user.virtual_miners.get(order=order)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(allocation.miner_id, miner.pk)
+        self.assertTrue(miner.allocated_rigs.filter(pk=self.rig.pk).exists())
+
+    def test_fulfilment_rechecks_rig_health_before_activation(self):
+        self.client.force_authenticate(user=self.staff)
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        pay_order_with_balance(order, self.user)
+        self.rig.status = RigStatus.OFFLINE
+        self.rig.save(update_fields=["status", "updated_at"])
+        response = self.client.post(f"/api/v1/orders/{order.pk}/fulfill/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT, response.content)
+        order.refresh_from_db()
+        self.assertEqual(order.status, OrderStatus.PAID)
+        self.assertFalse(self.user.virtual_miners.filter(order=order).exists())
+        self.assertEqual(
+            MinerRigAllocation.objects.get(order=order).status,
+            MinerRigAllocationStatus.RESERVED,
+        )
 
     def test_fulfill_rental_quantity_and_term_create_active_miners(self):
         self._fund(Decimal("200"))
@@ -502,6 +709,25 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         self.sku.refresh_from_db()
         self.assertEqual(self.sku.sold_count, 2)
 
+    def test_expired_contract_releases_active_physical_capacity(self):
+        self.client.force_authenticate(user=self.staff)
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        pay_order_with_balance(order, self.user)
+        response = self.client.post(f"/api/v1/orders/{order.pk}/fulfill/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        miner = self.user.virtual_miners.get(order=order)
+        VirtualMiner.objects.filter(pk=miner.pk).update(
+            expires_at=timezone.now() - datetime.timedelta(minutes=1)
+        )
+        result = expire_virtual_miners()
+        self.assertEqual(result["expired"], 1)
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RELEASED)
+        miner.refresh_from_db()
+        self.assertEqual(miner.status, VirtualMinerStatus.EXPIRED)
+
     def test_fulfill_upgrade_installs_module_and_recomputes_effective(self):
         self.module.hashrate_bonus_ths = Decimal("10")
         self.module.power_draw_w_delta = Decimal("100")
@@ -511,7 +737,7 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
             sku=self.sku,
             algorithm=self.sku.algorithm,
             reward_asset=self.sku.reward_asset,
-            status=VirtualMinerStatus.ACTIVE,
+            status=VirtualMinerStatus.PROVISIONING,
             base_hashrate_ths=Decimal("100"),
             effective_hashrate_ths=Decimal("100"),
             base_power_w=Decimal("500"),
@@ -534,3 +760,7 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         miner.refresh_from_db()
         self.assertEqual(Decimal(miner.effective_hashrate_ths), Decimal("110"))
         self.assertEqual(Decimal(miner.effective_power_w), Decimal("600"))
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(allocation.miner_id, miner.pk)
+        self.assertEqual(allocation.reserved_hashrate_ths, Decimal("10"))

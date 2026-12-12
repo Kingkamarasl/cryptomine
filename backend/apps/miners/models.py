@@ -389,6 +389,65 @@ class VirtualMiner(BaseModel):
         return max(delta.days, 0)
 
 
+class MinerRigAllocationStatus(models.TextChoices):
+    RESERVED = "reserved", "Reserved for unpaid or paid order"
+    ACTIVE = "active", "Backing an active customer contract"
+    RELEASED = "released", "Capacity released"
+
+
+class MinerRigAllocation(BaseModel):
+    """Auditable, per-rig hashrate reserved for one unit of a rental order.
+
+    A row is the authoritative capacity claim. The VirtualMiner.allocated_rigs
+    M2M remains populated for compatibility, but is not used as the source of
+    truth for new allocations.
+    """
+
+    order = models.ForeignKey(
+        "orders.Order", null=True, blank=True, on_delete=models.PROTECT, related_name="rig_allocations",
+        help_text="Source rental or upgrade order; null only for conservatively reconciled legacy backing.",
+    )
+    rig = models.ForeignKey(
+        "fleet.MiningRig", on_delete=models.PROTECT, related_name="capacity_allocations"
+    )
+    miner = models.ForeignKey(
+        VirtualMiner, null=True, blank=True, on_delete=models.SET_NULL, related_name="rig_allocations"
+    )
+    unit_index = models.PositiveIntegerField(
+        help_text="Zero-based unit position within the rental order."
+    )
+    reserved_hashrate_ths = HashrateField(
+        help_text="Exact portion of this rig's sellable hashrate committed to the unit."
+    )
+    status = models.CharField(
+        max_length=12, choices=MinerRigAllocationStatus.choices,
+        default=MinerRigAllocationStatus.RESERVED, db_index=True,
+    )
+    reserved_until = models.DateTimeField(db_index=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+    release_reason = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "unit_index", "rig"], name="uniq_order_unit_rig_allocation"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(reserved_hashrate_ths__gt=0),
+                name="rig_allocation_hashrate_positive",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["rig", "status"], name="rig_alloc_rig_status_idx"),
+            models.Index(fields=["order", "status"], name="rig_alloc_order_status_idx"),
+        ]
+        ordering = ("order_id", "unit_index", "rig_id")
+
+    def __str__(self) -> str:
+        return f"Order {self.order_id} unit {self.unit_index} -> rig {self.rig_id} ({self.reserved_hashrate_ths} TH/s)"
+
+
 class VirtualMinerModule(BaseModel):
     """A module actually installed on a miner."""
 
