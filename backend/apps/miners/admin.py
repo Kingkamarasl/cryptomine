@@ -2,7 +2,6 @@ from django.contrib import admin
 from django.utils import timezone
 
 from .allocations import miner_has_complete_physical_backing
-
 from .models import (
     HardwareModule,
     MinerEvent,
