@@ -144,6 +144,8 @@ def reconcile_legacy_miner_backing(miner_id, requested_allocations: list[dict]) 
         VirtualMinerStatus.SUSPENDED,
     ):
         raise PhysicalCapacityError("Only existing real customer contracts can be reconciled.")
+    if miner.expires_at is not None and miner.expires_at <= now:
+        raise PhysicalCapacityError("An expired customer contract cannot be assigned new physical capacity.")
     if miner.allocated_rigs.exists() or MinerRigAllocation.objects.filter(
         miner=miner, status=MinerRigAllocationStatus.ACTIVE
     ).exists():
