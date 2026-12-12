@@ -18,7 +18,7 @@ def backfill_legacy_rig_claims(apps, schema_editor):
     legacy_miners = VirtualMiner.objects.filter(
         status__in=ACTIVE_STATUSES,
         is_sandbox=False,
-    ).prefetch_related("allocated_rigs")
+    )
 
     for miner in legacy_miners.iterator():
         rig_ids = list(miner.allocated_rigs.values_list("pk", flat=True))
