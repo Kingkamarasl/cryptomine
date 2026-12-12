@@ -2167,6 +2167,45 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
         old.refresh_from_db()
         self.assertEqual(old.status, MinerRigAllocationStatus.RELEASED)
 
+    def test_failed_reassignment_keeps_previous_active_mapping_intact(self):
+        old = MinerRigAllocation.objects.create(
+            order=None,
+            rig=self.rig,
+            miner=self.miner,
+            unit_index=0,
+            reserved_hashrate_ths=Decimal("100"),
+            status=MinerRigAllocationStatus.ACTIVE,
+            reserved_until=self.miner.expires_at,
+            activated_at=timezone.now(),
+        )
+        self.miner.allocated_rigs.add(self.rig)
+        too_small = self.make_rig(
+            name="Too Small Replacement",
+            serial_number="LEG-RIG-TOO-SMALL",
+            sellable="50",
+            measured="50",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            self.detail_url,
+            {
+                "allocations": [{"rig_id": str(too_small.pk), "hashrate_ths": "100"}],
+                "reason": "Attempted replacement without enough measured capacity",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 409, response.content)
+        old.refresh_from_db()
+        self.assertEqual(old.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(set(self.miner.allocated_rigs.values_list("pk", flat=True)), {self.rig.pk})
+        self.assertFalse(MinerRigAllocation.objects.filter(
+            miner=self.miner, rig=too_small, status=MinerRigAllocationStatus.ACTIVE
+        ).exists())
+        self.assertFalse(StaffAction.objects.filter(
+            action="miner.physical_allocation_reconciled",
+            target_id=str(self.miner.pk),
+        ).exists())
+
     def test_pending_reservations_require_source_order_resolution_before_reassignment(self):
         pending = MinerRigAllocation.objects.create(
             order_id=None,
