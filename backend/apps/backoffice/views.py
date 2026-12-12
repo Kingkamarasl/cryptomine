@@ -1294,8 +1294,8 @@ class CpanelFleetOperationsView(CpanelAPIView):
                 "active_maintenance_windows": len(active_windows),
                 "rigs": rig_rows,
             })
-            for key in counts:
-                totals[key] += counts[key]
+            for key, value in counts.items():
+                totals["rigs" if key == "total" else key] += value
             totals["active_maintenance_windows"] += len(active_windows)
 
         return Response({
