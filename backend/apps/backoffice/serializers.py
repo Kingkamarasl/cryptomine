@@ -1,10 +1,18 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Sum
 from rest_framework import serializers
 
 from apps.accounts.models import UserStatus
 from apps.fleet.models import MiningRig
-from apps.miners.models import BillingPeriod, MinerSku, RewardMode, VirtualMiner, VirtualMinerStatus
+from apps.miners.models import (
+    BillingPeriod,
+    MinerRigAllocationStatus,
+    MinerSku,
+    RewardMode,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
 from apps.pricing.models import Asset
 
 
@@ -450,6 +458,8 @@ class CpanelRigSerializer(serializers.ModelSerializer):
     facility_name = serializers.CharField(source="facility.name", read_only=True)
     facility_country = serializers.CharField(source="facility.country", read_only=True)
     allocated_miner_count = serializers.SerializerMethodField(read_only=True)
+    active_allocated_hashrate_ths = serializers.SerializerMethodField(read_only=True)
+    reserved_hashrate_ths = serializers.SerializerMethodField(read_only=True)
     telemetry_secret_configured = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
@@ -481,6 +491,8 @@ class CpanelRigSerializer(serializers.ModelSerializer):
             "sellable_hashrate_ths",
             "sim_state",
             "allocated_miner_count",
+            "active_allocated_hashrate_ths",
+            "reserved_hashrate_ths",
             "collector_url",
             "telemetry_secret_configured",
             "last_collector_at",
@@ -496,6 +508,18 @@ class CpanelRigSerializer(serializers.ModelSerializer):
 
     def get_allocated_miner_count(self, obj: MiningRig) -> int:
         return obj.allocated_miners.count()
+
+    def _allocation_total(self, obj: MiningRig, status_value: str) -> str:
+        total = obj.capacity_allocations.filter(status=status_value).aggregate(
+            total=Sum("reserved_hashrate_ths")
+        )["total"] or Decimal("0")
+        return str(total)
+
+    def get_active_allocated_hashrate_ths(self, obj: MiningRig) -> str:
+        return self._allocation_total(obj, MinerRigAllocationStatus.ACTIVE)
+
+    def get_reserved_hashrate_ths(self, obj: MiningRig) -> str:
+        return self._allocation_total(obj, MinerRigAllocationStatus.RESERVED)
 
     def get_telemetry_secret_configured(self, obj: MiningRig) -> bool:
         return bool(obj.telemetry_secret)
