@@ -566,8 +566,6 @@ class CpanelRigFaultSerializer(serializers.Serializer):
     fault_details = serializers.CharField(max_length=255, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=255, allow_blank=False)
 
-
-
 class CpanelLegacyAllocationMinerSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     user_email = serializers.EmailField()
@@ -594,13 +592,11 @@ class CpanelPhysicalRigCandidateSerializer(serializers.Serializer):
     available_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
     telemetry_source = serializers.CharField()
 
-
 class CpanelLegacyAllocationResponseSerializer(serializers.Serializer):
     unbacked_miners = CpanelLegacyAllocationMinerSerializer(many=True)
     eligible_rigs = CpanelPhysicalRigCandidateSerializer(many=True)
     selected_miner_id = serializers.UUIDField(allow_null=True)
     manual_review_required = serializers.IntegerField()
-
 
 class CpanelLegacyAllocationItemSerializer(serializers.Serializer):
     rig_id = serializers.UUIDField()
@@ -609,7 +605,6 @@ class CpanelLegacyAllocationItemSerializer(serializers.Serializer):
         decimal_places=18,
         min_value=Decimal("0.000000000000000001"),
     )
-
 
 class CpanelLegacyAllocationReconcileSerializer(serializers.Serializer):
     allocations = CpanelLegacyAllocationItemSerializer(many=True, allow_empty=False)
@@ -621,14 +616,11 @@ class CpanelLegacyAllocationReconcileSerializer(serializers.Serializer):
             raise serializers.ValidationError({"allocations": "A physical rig can appear only once."})
         return attrs
 
-
-
 class CpanelLegacyAllocationResultItemSerializer(serializers.Serializer):
     allocation_id = serializers.UUIDField()
     rig_id = serializers.UUIDField()
     rig_name = serializers.CharField()
     hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
-
 
 class CpanelLegacyAllocationResultSerializer(serializers.Serializer):
     miner_id = serializers.UUIDField()
