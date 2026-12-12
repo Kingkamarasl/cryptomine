@@ -565,3 +565,58 @@ class CpanelRigFaultSerializer(serializers.Serializer):
     fault_board = serializers.IntegerField(min_value=0, max_value=2, required=False, allow_null=True)
     fault_details = serializers.CharField(max_length=255, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=255, allow_blank=False)
+
+
+
+class CpanelLegacyAllocationMinerSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    user_email = serializers.EmailField()
+    miner_name = serializers.CharField(allow_blank=True)
+    sku_name = serializers.CharField()
+    algorithm = serializers.CharField()
+    status = serializers.CharField()
+    effective_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    expires_at = serializers.DateTimeField(allow_null=True)
+    created_at = serializers.DateTimeField()
+
+
+class CpanelPhysicalRigCandidateSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    serial_number = serializers.CharField()
+    facility_code = serializers.CharField()
+    facility_name = serializers.CharField()
+    country = serializers.CharField()
+    algorithm = serializers.CharField()
+    status = serializers.CharField()
+    fresh_real_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    committed_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    available_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    telemetry_source = serializers.CharField()
+
+
+class CpanelLegacyAllocationResponseSerializer(serializers.Serializer):
+    unbacked_miners = CpanelLegacyAllocationMinerSerializer(many=True)
+    eligible_rigs = CpanelPhysicalRigCandidateSerializer(many=True)
+    selected_miner_id = serializers.UUIDField(allow_null=True)
+    manual_review_required = serializers.IntegerField()
+
+
+class CpanelLegacyAllocationItemSerializer(serializers.Serializer):
+    rig_id = serializers.UUIDField()
+    hashrate_ths = serializers.DecimalField(
+        max_digits=38,
+        decimal_places=18,
+        min_value=Decimal("0.000000000000000001"),
+    )
+
+
+class CpanelLegacyAllocationReconcileSerializer(serializers.Serializer):
+    allocations = CpanelLegacyAllocationItemSerializer(many=True, allow_empty=False)
+    reason = serializers.CharField(max_length=255, allow_blank=False)
+
+    def validate(self, attrs):
+        rig_ids = [item["rig_id"] for item in attrs["allocations"]]
+        if len(rig_ids) != len(set(rig_ids)):
+            raise serializers.ValidationError({"allocations": "A physical rig can appear only once."})
+        return attrs
