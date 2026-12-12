@@ -6,8 +6,8 @@ costs and realised lifetime figures are exposed.
 from rest_framework import serializers
 
 from apps.fleet.models import RigTelemetry
-from apps.miners.allocations import available_hashrate_for_sku
 from apps.fleet.serializers import RigTelemetrySampleSerializer
+from apps.miners.allocations import available_hashrate_for_sku
 
 from .models import HardwareModule, MinerSku, VirtualMiner
 
