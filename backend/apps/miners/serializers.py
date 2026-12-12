@@ -6,6 +6,7 @@ costs and realised lifetime figures are exposed.
 from rest_framework import serializers
 
 from apps.fleet.models import RigTelemetry
+from apps.miners.allocations import available_hashrate_for_sku
 from apps.fleet.serializers import RigTelemetrySampleSerializer
 
 from .models import HardwareModule, MinerSku, VirtualMiner
@@ -15,6 +16,21 @@ class MinerSkuSerializer(serializers.ModelSerializer):
     reward_asset = serializers.SlugRelatedField(slug_field="symbol", read_only=True)
     rental_asset = serializers.SlugRelatedField(slug_field="symbol", read_only=True)
     capacity_remaining = serializers.IntegerField(read_only=True)
+    fleet_available_hashrate_ths = serializers.SerializerMethodField()
+    fleet_available_units = serializers.SerializerMethodField()
+
+    def _fleet_available(self, obj):
+        if not hasattr(obj, "_fleet_available_hashrate_cache"):
+            obj._fleet_available_hashrate_cache = available_hashrate_for_sku(obj)
+        return obj._fleet_available_hashrate_cache
+
+    def get_fleet_available_hashrate_ths(self, obj):
+        return str(self._fleet_available(obj))
+
+    def get_fleet_available_units(self, obj):
+        if obj.base_hashrate_ths <= 0:
+            return 0
+        return int(self._fleet_available(obj) // obj.base_hashrate_ths)
 
     class Meta:
         model = MinerSku
@@ -47,6 +63,8 @@ class MinerSkuSerializer(serializers.ModelSerializer):
             "total_supply",
             "sold_count",
             "capacity_remaining",
+            "fleet_available_hashrate_ths",
+            "fleet_available_units",
             "requires_kyc_tier",
             "is_featured",
             "is_active",
