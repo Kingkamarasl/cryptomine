@@ -283,7 +283,8 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
 
     def test_hashrate_upgrade_reserves_incremental_physical_capacity(self):
         self.module.hashrate_bonus_ths = Decimal("25")
-        self.module.save(update_fields=["hashrate_bonus_ths", "updated_at"])
+        self.module.max_per_miner = 2
+        self.module.save(update_fields=["hashrate_bonus_ths", "max_per_miner", "updated_at"])
         miner = VirtualMiner.objects.create(
             user=self.user,
             sku=self.sku,
