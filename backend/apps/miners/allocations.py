@@ -11,7 +11,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from apps.common.exceptions import DomainError
@@ -56,7 +56,7 @@ def _fresh_real_hashrate(rig: MiningRig, now) -> Decimal | None:
 
 
 def _has_unreconciled_legacy_miners() -> bool:
-    """Block new sales until active pre-allocation contracts are reconciled."""
+    """Block new sales until every active legacy contract has complete backing."""
     return VirtualMiner.objects.filter(
         status__in=(
             VirtualMinerStatus.ACTIVE,
@@ -64,7 +64,15 @@ def _has_unreconciled_legacy_miners() -> bool:
             VirtualMinerStatus.SUSPENDED,
         ),
         is_sandbox=False,
-    ).exclude(rig_allocations__status=MinerRigAllocationStatus.ACTIVE).exists()
+    ).annotate(
+        active_allocated_hashrate=Sum(
+            "rig_allocations__reserved_hashrate_ths",
+            filter=Q(rig_allocations__status=MinerRigAllocationStatus.ACTIVE),
+        )
+    ).filter(
+        Q(active_allocated_hashrate__isnull=True)
+        | ~Q(active_allocated_hashrate=F("effective_hashrate_ths"))
+    ).exists()
 
 
 def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
