@@ -201,11 +201,10 @@ def reconcile_legacy_miner_backing(
             allocation.reserved_hashrate_ths
         )
 
-    # Older M2M-only records are treated as the full contract claim on each
-    # linked rig, matching the conservative historical backfill policy.
+    # M2M-only legacy links have no authoritative allocation row. They are
+    # exposed to staff as conservative full-contract claims, but are not added
+    # back here because snapshot() never subtracted them from capacity totals.
     linked_rig_ids = set(str(value) for value in miner.allocated_rigs.values_list("pk", flat=True))
-    for rig_id in linked_rig_ids:
-        previous_by_rig.setdefault(rig_id, required)
 
     lock_ids = seen_rigs | set(previous_by_rig)
     rigs = list(
