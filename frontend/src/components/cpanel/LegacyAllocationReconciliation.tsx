@@ -160,7 +160,7 @@ export function LegacyAllocationReconciliation() {
         reason: reason.trim(),
       })
       setNotice(
-        `Physical backing assigned to ${selectedMiner.miner_name || selectedMiner.sku_name}: ${formatHashrate(result.allocated_hashrate_ths)} across ${result.allocations.length} rig(s).`,
+        `Physical backing updated for ${selectedMiner.miner_name || selectedMiner.sku_name}: ${formatHashrate(result.allocated_hashrate_ths)} across ${result.allocations.length} rig(s).`,
       )
       setSelectedMinerId(null)
       setEligibleRigs([])
@@ -210,7 +210,7 @@ export function LegacyAllocationReconciliation() {
       <Card>
         <CardHeader
           title="Contracts requiring backing"
-          subtitle="Only unlinked legacy contracts are available for this reconciliation flow."
+          subtitle="Contracts with missing, incomplete or unhealthy physical mappings can be reviewed and reassigned."
           action={<Button variant="secondary" onClick={() => void loadQueue()} loading={loading}>Refresh</Button>}
         />
         {loading && !queue ? (
@@ -243,7 +243,7 @@ export function LegacyAllocationReconciliation() {
                         className="!px-3 !py-1.5 !text-xs"
                         onClick={() => selectMiner(miner)}
                       >
-                        {selectedMinerId === miner.id ? 'Selected' : 'Assign hardware'}
+                        {selectedMinerId === miner.id ? 'Selected' : 'Review mapping'}
                       </Button>
                     </td>
                   </tr>
@@ -252,12 +252,12 @@ export function LegacyAllocationReconciliation() {
             </table>
           </div>
         ) : (
-          <p className="py-5 text-sm text-text-secondary">No unlinked legacy contracts are waiting for physical backing.</p>
+          <p className="py-5 text-sm text-text-secondary">No incomplete legacy physical mappings are waiting for review.</p>
         )}
         {queue?.manual_review_required ? (
           <p className="mt-4 rounded-lg border border-border-subtle p-3 text-xs text-text-secondary">
-            {queue.manual_review_required} additional contract(s) have existing rig links or allocation records that
-            need individual review. They are intentionally excluded from this simple assignment flow.
+            {queue.manual_review_required} contract(s) are excluded because they have pending reservations or expired terms.
+            Resolve their order lifecycle or expiry status before changing physical backing.
           </p>
         ) : null}
       </Card>
@@ -265,10 +265,33 @@ export function LegacyAllocationReconciliation() {
       {selectedMiner ? (
         <Card>
           <CardHeader
-            title="Assign verified physical capacity"
+            title="Review and replace physical backing"
             subtitle={`${selectedMiner.user_email} · ${selectedMiner.algorithm} · ${formatHashrate(selectedMiner.effective_hashrate_ths)} required`}
             action={<Button variant="secondary" onClick={() => setSelectedMinerId(null)}>Close</Button>}
           />
+          {selectedMiner.current_rigs.length ? (
+            <div className="mb-4 rounded-lg border border-border-subtle p-3">
+              <p className="text-sm font-medium">Current recorded physical mapping</p>
+              <p className="mt-1 text-xs text-text-muted">
+                This mapping will be replaced atomically when the new exact-hashrate assignment is applied.
+              </p>
+              <div className="mt-3 space-y-2">
+                {selectedMiner.current_rigs.map((rig) => (
+                  <div key={rig.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-text-secondary">
+                      {rig.facility_code} · {rig.name} · {rig.serial_number} · {rig.status}
+                    </span>
+                    <span className="font-mono text-text-primary">
+                      {formatHashrate(rig.allocated_hashrate_ths)}
+                      {rig.conservative_legacy_claim ? ' · conservative legacy claim' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="mb-4 text-xs text-text-muted">No previous physical rig mapping is recorded for this contract.</p>
+          )}
           {candidatesLoading ? (
             <p className="py-4 text-sm text-text-secondary">Checking physical rig telemetry and available capacity…</p>
           ) : eligibleRigs.length ? (
@@ -360,7 +383,7 @@ export function LegacyAllocationReconciliation() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="submit" loading={saving} disabled={saving || !allocationComplete || !reason.trim()}>
-                  Apply physical backing
+                  Apply replacement mapping
                 </Button>
                 <Badge tone={allocationComplete ? 'success' : 'warning'}>
                   {allocationComplete ? 'Hashrate fully matched' : 'Match the exact contracted TH/s'}
