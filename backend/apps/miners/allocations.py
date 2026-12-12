@@ -51,6 +51,33 @@ def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
     ).exists()
 
 
+def available_hashrate_for_sku(sku) -> Decimal:
+    """Read-only display estimate of uncommitted eligible fleet capacity.
+
+    Checkout still re-locks rigs and creates reservations; this value is not a
+    promise and may change between catalogue display and order submission.
+    """
+    now = timezone.now()
+    rigs = MiningRig.objects.select_related("facility").filter(
+        algorithm=sku.algorithm,
+        status=RigStatus.ONLINE,
+        is_sellable=True,
+        sellable_hashrate_ths__gt=0,
+        facility__status=FacilityStatus.OPERATIONAL,
+        retired_at__isnull=True,
+    )
+    available = Decimal("0")
+    for rig in rigs.iterator():
+        if _rig_in_maintenance(rig, now) or _has_unreconciled_legacy_claim(rig):
+            continue
+        committed = MinerRigAllocation.objects.filter(
+            rig=rig,
+            status__in=(MinerRigAllocationStatus.RESERVED, MinerRigAllocationStatus.ACTIVE),
+        ).aggregate(total=Sum("reserved_hashrate_ths"))["total"] or Decimal("0")
+        available += max(Decimal("0"), Decimal(rig.sellable_hashrate_ths) - Decimal(committed))
+    return available
+
+
 @transaction.atomic
 def reserve_order_capacity(order, sku) -> list[MinerRigAllocation]:
     """Reserve each rental unit's hashrate across eligible physical rigs."""
