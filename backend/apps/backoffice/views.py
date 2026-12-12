@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -29,11 +29,23 @@ from apps.common.mailer import effective_email_backend, effective_from_email
 from apps.common.mailer import send_mail as send_panel_mail
 from apps.common.middleware import client_ip
 from apps.common.platform_settings import invalidate_platform_setting
-from apps.fleet.models import Facility, MiningRig
+from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
-from apps.miners.allocations import miner_has_complete_physical_backing, release_miner_allocations
-from apps.miners.models import MinerEvent, MinerEventType, MinerSku, VirtualMiner, VirtualMinerStatus
+from apps.miners.allocations import (
+    miner_has_complete_physical_backing,
+    physical_rig_capacity_snapshot,
+    reconcile_legacy_miner_backing,
+    release_miner_allocations,
+)
+from apps.miners.models import (
+    MinerEvent,
+    MinerEventType,
+    MinerRigAllocationStatus,
+    MinerSku,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
 from apps.wallets.fystack import effective_fystack_config
 from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookEvent, Withdrawal, WithdrawalStatus
 
@@ -43,6 +55,10 @@ from .serializers import (
     CpanelMinerSerializer,
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
+    CpanelLegacyAllocationMinerSerializer,
+    CpanelLegacyAllocationReconcileSerializer,
+    CpanelLegacyAllocationResponseSerializer,
+    CpanelPhysicalRigCandidateSerializer,
     CpanelRigControlSerializer,
     CpanelRigFaultSerializer,
     CpanelRigSerializer,
@@ -715,6 +731,219 @@ class CpanelMinersView(CpanelAPIView):
             reason=reason,
         )
         return Response(CpanelMinerSerializer(miner).data, status=status.HTTP_201_CREATED)
+
+
+class CpanelLegacyAllocationReconciliationView(CpanelAPIView):
+    """List unbacked legacy miners and eligible real rigs for manual reconciliation."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="List legacy miners needing physical backing",
+        parameters=[
+            OpenApiParameter(
+                name="miner_id",
+                type=OpenApiTypes.UUID,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="When supplied, include eligible physical rigs for this unbacked miner.",
+            )
+        ],
+        responses={200: CpanelLegacyAllocationResponseSerializer},
+    )
+    def get(self, request):
+        statuses = (
+            VirtualMinerStatus.ACTIVE,
+            VirtualMinerStatus.PAUSED,
+            VirtualMinerStatus.SUSPENDED,
+        )
+        unbacked = (
+            VirtualMiner.objects.select_related("user", "sku")
+            .annotate(
+                active_allocated_hashrate=Sum(
+                    "rig_allocations__reserved_hashrate_ths",
+                    filter=Q(rig_allocations__status=MinerRigAllocationStatus.ACTIVE),
+                )
+            )
+            .filter(is_sandbox=False, status__in=statuses)
+            .filter(
+                Q(active_allocated_hashrate__isnull=True)
+                | Q(active_allocated_hashrate__lt=F("effective_hashrate_ths"))
+            )
+            .order_by("created_at")
+        )
+        total_unbacked = unbacked.count()
+        reconcilable = unbacked.filter(
+            active_allocated_hashrate__isnull=True,
+            allocated_rigs__isnull=True,
+        ).distinct()
+        reconcilable_count = reconcilable.count()
+
+        selected_miner_id = request.query_params.get("miner_id")
+        eligible_rigs = []
+        if selected_miner_id:
+            miner = reconcilable.filter(pk=selected_miner_id).first()
+            if miner is None:
+                return Response(
+                    {"detail": "This contract is not eligible for legacy allocation reconciliation."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            rigs = MiningRig.objects.select_related("facility").filter(
+                algorithm__iexact=miner.algorithm,
+                status=RigStatus.ONLINE,
+                is_sellable=True,
+                sellable_hashrate_ths__gt=0,
+                retired_at__isnull=True,
+                facility__status=FacilityStatus.OPERATIONAL,
+            ).order_by("facility__code", "name")
+            now = timezone.now()
+            for rig in rigs:
+                capacity = physical_rig_capacity_snapshot(rig, now=now)
+                if capacity is None or capacity["available_hashrate_ths"] <= 0:
+                    continue
+                latest_real = RigTelemetry.objects.filter(
+                    rig=rig,
+                    source__in=("rig_agent", "rig_http"),
+                    recorded_at__gte=now - timedelta(minutes=15),
+                    recorded_at__lte=now,
+                    is_mining=True,
+                    hashrate_ths__gt=0,
+                ).order_by("-recorded_at").first()
+                if latest_real is None:
+                    continue
+                eligible_rigs.append(
+                    {
+                        "id": rig.pk,
+                        "name": rig.name,
+                        "serial_number": rig.serial_number,
+                        "facility_code": rig.facility.code,
+                        "facility_name": rig.facility.name,
+                        "country": rig.facility.country,
+                        "algorithm": rig.algorithm,
+                        "status": rig.status,
+                        "fresh_real_hashrate_ths": capacity["fresh_real_hashrate_ths"],
+                        "committed_hashrate_ths": capacity["committed_hashrate_ths"],
+                        "available_hashrate_ths": capacity["available_hashrate_ths"],
+                        "telemetry_source": latest_real.source,
+                    }
+                )
+
+        payload = {
+            "unbacked_miners": [
+                {
+                    "id": miner.pk,
+                    "user_email": miner.user.email,
+                    "miner_name": miner.name,
+                    "sku_name": miner.sku.name,
+                    "algorithm": miner.algorithm,
+                    "status": miner.status,
+                    "effective_hashrate_ths": miner.effective_hashrate_ths,
+                    "expires_at": miner.expires_at,
+                    "created_at": miner.created_at,
+                }
+                for miner in reconcilable
+            ],
+            "eligible_rigs": eligible_rigs,
+            "selected_miner_id": selected_miner_id,
+            "manual_review_required": max(total_unbacked - reconcilable_count, 0),
+        }
+        response_serializer = CpanelLegacyAllocationResponseSerializer(data=payload)
+        response_serializer.is_valid(raise_exception=True)
+        return Response(response_serializer.data)
+
+
+class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
+    """Apply a reviewed, exact-TH/s mapping for an existing unlinked contract."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="Reconcile a legacy miner to physical rigs",
+        request=CpanelLegacyAllocationReconcileSerializer,
+        responses={200: CpanelLegacyAllocationResponseSerializer},
+    )
+    @transaction.atomic
+    def post(self, request, miner_id):
+        serializer = CpanelLegacyAllocationReconcileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        miner = (
+            VirtualMiner.objects.select_for_update()
+            .select_related("user")
+            .filter(pk=miner_id)
+            .first()
+        )
+        if miner is None:
+            return Response({"detail": "Miner not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {
+            "status": miner.status,
+            "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+            "allocated_rigs": [],
+            "active_allocations": [],
+        }
+        allocations = reconcile_legacy_miner_backing(
+            miner.pk,
+            [
+                {
+                    "rig_id": item["rig_id"],
+                    "hashrate_ths": item["hashrate_ths"],
+                }
+                for item in data["allocations"]
+            ],
+        )
+        miner.refresh_from_db()
+        allocation_state = [
+            {
+                "allocation_id": str(item.pk),
+                "rig_id": str(item.rig_id),
+                "rig_name": item.rig.name,
+                "hashrate_ths": str(item.reserved_hashrate_ths),
+            }
+            for item in allocations
+        ]
+        MinerEvent.objects.create(
+            miner=miner,
+            event_type=MinerEventType.RIG_REALLOCATED,
+            description="Legacy contract reconciled to verified physical rig capacity.",
+            data={
+                "action": "legacy_allocation_reconciled",
+                "allocations": allocation_state,
+                "reason": data["reason"],
+            },
+            actor=request.user,
+            visible_to_customer=True,
+        )
+        audit(
+            request,
+            category=StaffActionCategory.FLEET,
+            action="miner.physical_allocation_reconciled",
+            description=f"Reconciled physical backing for miner {miner.pk} ({miner.user.email}).",
+            target_model="miners.VirtualMiner",
+            target_id=miner.pk,
+            target_user=miner.user,
+            before=before,
+            after={
+                "status": miner.status,
+                "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+                "allocations": allocation_state,
+            },
+            reason=data["reason"],
+        )
+        return Response(
+            {
+                "miner_id": str(miner.pk),
+                "status": miner.status,
+                "effective_hashrate_ths": str(miner.effective_hashrate_ths),
+                "allocated_hashrate_ths": str(
+                    sum((item.reserved_hashrate_ths for item in allocations), Decimal("0"))
+                ),
+                "allocations": allocation_state,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class CpanelMinerDetailView(CpanelAPIView):
