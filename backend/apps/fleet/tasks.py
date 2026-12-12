@@ -401,17 +401,23 @@ def simulate_rig(rig_id: str | None = None, tick_seconds: int = 30) -> dict:
         # DEGRADED rigs must keep ticking too: they are still hashing, and
         # excluding them would strand a throttled rig in that state forever.
         rigs_qs = rigs_qs.filter(status__in=(RigStatus.ONLINE, RigStatus.DEGRADED))
-        # Real collectors take precedence: a rig reporting through rig_agent /
-        # rig_http within the last 15 minutes is evidence, not simulation.
-        # The simulator only fills rigs that have gone silent.
-        recent_real_rig_ids = set(
-            RigTelemetry.objects.filter(
-                source__in=("rig_agent", "rig_http"),
-                recorded_at__gte=now - timedelta(minutes=15),
-            ).values_list("rig_id", flat=True)
-        )
-        if recent_real_rig_ids:
-            rigs_qs = rigs_qs.exclude(pk__in=recent_real_rig_ids)
+
+    # Real collectors take precedence for both scheduled and explicitly
+    # targeted runs. Previously the rig_id path bypassed this guard, allowing
+    # an operator-triggered simulation to write synthetic telemetry over a
+    # rig that was actively reporting from its collector.
+    recent_real_since = now - timedelta(minutes=15)
+    candidate_ids = set(rigs_qs.values_list("pk", flat=True))
+    recent_real_rig_ids = set(
+        RigTelemetry.objects.filter(
+            rig_id__in=candidate_ids,
+            source__in=("rig_agent", "rig_http"),
+            recorded_at__gte=recent_real_since,
+        ).values_list("rig_id", flat=True)
+    )
+    skipped_real = len(recent_real_rig_ids)
+    if recent_real_rig_ids:
+        rigs_qs = rigs_qs.exclude(pk__in=recent_real_rig_ids)
 
     rigs = list(rigs_qs.select_related("facility"))
     simulated = 0
@@ -422,6 +428,16 @@ def simulate_rig(rig_id: str | None = None, tick_seconds: int = 30) -> dict:
         for rig in rigs:
             # Lock the rig row for update so concurrent sim tasks don't race.
             rig = MiningRig.objects.select_for_update().get(pk=rig.pk)
+
+            # Re-check after taking the row lock. A real collector may have
+            # reported after the initial candidate query.
+            if RigTelemetry.objects.filter(
+                rig=rig,
+                source__in=("rig_agent", "rig_http"),
+                recorded_at__gte=recent_real_since,
+            ).exists():
+                skipped_real += 1
+                continue
 
             state = _default_sim_state(rig, now)
 
@@ -484,6 +500,7 @@ def simulate_rig(rig_id: str | None = None, tick_seconds: int = 30) -> dict:
     return {
         "simulated": simulated,
         "skipped": skipped,
+        "skipped_real": skipped_real,
         "shutdowns": shutdowns,
         "tick_seconds": tick_seconds,
         "ran_at": now.isoformat(),
