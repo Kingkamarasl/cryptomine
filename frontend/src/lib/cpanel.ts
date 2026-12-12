@@ -471,6 +471,8 @@ export interface CpanelRig {
   sellable_hashrate_ths: string
   sim_state: Record<string, unknown>
   allocated_miner_count: number
+  active_allocated_hashrate_ths: string
+  reserved_hashrate_ths: string
   collector_url?: string
   telemetry_secret_configured?: boolean
   last_collector_at?: string | null
