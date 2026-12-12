@@ -1,0 +1,180 @@
+"""Physical fleet capacity reservation and activation.
+
+Reservations are made before payment so concurrent orders cannot promise the
+same TH/s. Only operational facilities and online, sellable rigs are eligible.
+Legacy M2M links without allocation rows block a rig rather than being treated
+as free capacity.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from apps.common.exceptions import DomainError
+from apps.fleet.models import FacilityStatus, MaintenanceWindow, MiningRig, RigStatus
+from apps.miners.models import (
+    MinerRigAllocation,
+    MinerRigAllocationStatus,
+    VirtualMiner,
+    VirtualMinerStatus,
+)
+
+
+class PhysicalCapacityError(DomainError):
+    code = "capacity_exhausted"
+    status_code = 409
+    default_message = "No eligible physical mining capacity is available."
+
+
+def _rig_in_maintenance(rig: MiningRig, now) -> bool:
+    return MaintenanceWindow.objects.filter(
+        Q(rig_id=rig.pk) | Q(facility_id=rig.facility_id),
+        started_at__lte=now,
+    ).filter(Q(ended_at__isnull=True) | Q(ended_at__gt=now)).exists()
+
+
+def _has_unreconciled_legacy_claim(rig: MiningRig) -> bool:
+    """Fail closed where an active legacy M2M link has no matching allocation."""
+    return rig.allocated_miners.filter(
+        status__in=(
+            VirtualMinerStatus.ACTIVE,
+            VirtualMinerStatus.PAUSED,
+            VirtualMinerStatus.SUSPENDED,
+        ),
+        is_sandbox=False,
+    ).exclude(
+        rig_allocations__rig=rig,
+        rig_allocations__status=MinerRigAllocationStatus.ACTIVE,
+    ).exists()
+
+
+@transaction.atomic
+def reserve_order_capacity(order, sku) -> list[MinerRigAllocation]:
+    """Reserve each rental unit's hashrate across eligible physical rigs."""
+    now = timezone.now()
+    required_per_unit = Decimal(sku.base_hashrate_ths)
+    if required_per_unit <= 0:
+        raise PhysicalCapacityError("The SKU has no positive contracted hashrate.")
+
+    rigs = list(
+        MiningRig.objects.select_for_update()
+        .select_related("facility")
+        .filter(
+            algorithm=sku.algorithm,
+            status=RigStatus.ONLINE,
+            is_sellable=True,
+            sellable_hashrate_ths__gt=0,
+            facility__status=FacilityStatus.OPERATIONAL,
+            retired_at__isnull=True,
+        )
+        .order_by("facility_id", "id")
+    )
+
+    remaining_by_rig: dict[str, Decimal] = {}
+    for rig in rigs:
+        if _rig_in_maintenance(rig, now) or _has_unreconciled_legacy_claim(rig):
+            continue
+        committed = MinerRigAllocation.objects.filter(
+            rig=rig,
+            status__in=(MinerRigAllocationStatus.RESERVED, MinerRigAllocationStatus.ACTIVE),
+        ).aggregate(total=Sum("reserved_hashrate_ths"))["total"] or Decimal("0")
+        available = Decimal(rig.sellable_hashrate_ths) - Decimal(committed)
+        if available > 0:
+            remaining_by_rig[str(rig.pk)] = available
+
+    created: list[MinerRigAllocation] = []
+    for unit_index in range(order.quantity):
+        needed = required_per_unit
+        for rig in rigs:
+            rig_key = str(rig.pk)
+            available = remaining_by_rig.get(rig_key, Decimal("0"))
+            if available <= 0:
+                continue
+            portion = min(available, needed)
+            if portion <= 0:
+                continue
+            allocation = MinerRigAllocation.objects.create(
+                order=order,
+                rig=rig,
+                unit_index=unit_index,
+                reserved_hashrate_ths=portion,
+                status=MinerRigAllocationStatus.RESERVED,
+                reserved_until=order.expires_at,
+            )
+            created.append(allocation)
+            remaining_by_rig[rig_key] = available - portion
+            needed -= portion
+            if needed <= 0:
+                break
+        if needed > 0:
+            raise PhysicalCapacityError(
+                "The physical fleet does not have enough uncommitted online capacity for this order.",
+                details={"unit_index": unit_index, "unallocated_hashrate_ths": str(needed)},
+            )
+    return created
+
+
+@transaction.atomic
+def activate_order_allocations(order, miners: list[VirtualMiner]) -> None:
+    """Convert reservations to active miner backing during fulfilment."""
+    now = timezone.now()
+    allocations = list(
+        MinerRigAllocation.objects.select_for_update()
+        .select_related("rig__facility")
+        .filter(order=order, status=MinerRigAllocationStatus.RESERVED)
+        .order_by("unit_index", "rig_id")
+    )
+    if len(miners) != order.quantity or not allocations:
+        raise PhysicalCapacityError(
+            "This order has no complete physical reservation. Reconcile it before fulfilment."
+        )
+
+    by_unit: dict[int, list[MinerRigAllocation]] = {}
+    for allocation in allocations:
+        rig = allocation.rig
+        if (
+            allocation.reserved_until <= now
+            or rig.status != RigStatus.ONLINE
+            or not rig.is_sellable
+            or rig.facility.status != FacilityStatus.OPERATIONAL
+            or _rig_in_maintenance(rig, now)
+        ):
+            raise PhysicalCapacityError(
+                "A reserved rig is no longer eligible. Reassign capacity or refund the order before fulfilment."
+            )
+        by_unit.setdefault(allocation.unit_index, []).append(allocation)
+
+    if set(by_unit) != set(range(order.quantity)):
+        raise PhysicalCapacityError("The physical reservation is incomplete for one or more order units.")
+
+    for unit_index, miner in enumerate(miners):
+        unit_allocations = by_unit[unit_index]
+        allocated = sum((Decimal(row.reserved_hashrate_ths) for row in unit_allocations), Decimal("0"))
+        if allocated != Decimal(miner.effective_hashrate_ths):
+            raise PhysicalCapacityError(
+                "Reserved physical hashrate does not match the miner contract hashrate."
+            )
+        for allocation in unit_allocations:
+            allocation.miner = miner
+            allocation.status = MinerRigAllocationStatus.ACTIVE
+            allocation.activated_at = now
+            allocation.save(update_fields=["miner", "status", "activated_at", "updated_at"])
+            miner.allocated_rigs.add(allocation.rig)
+
+
+@transaction.atomic
+def release_order_reservations(order, *, reason: str = "order_cancelled") -> int:
+    """Release only unactivated reservations; active contract backing is immutable here."""
+    now = timezone.now()
+    return MinerRigAllocation.objects.filter(
+        order=order,
+        status=MinerRigAllocationStatus.RESERVED,
+    ).update(
+        status=MinerRigAllocationStatus.RELEASED,
+        released_at=now,
+        release_reason=reason[:255],
+        updated_at=now,
+    )
