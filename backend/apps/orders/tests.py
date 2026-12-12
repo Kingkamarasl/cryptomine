@@ -18,7 +18,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User, UserStatus
-from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
+from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
 from apps.miners.allocations import PhysicalCapacityError
@@ -190,6 +190,62 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
             create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=2)
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
+    def test_simulator_telemetry_never_counts_as_physical_availability(self):
+        RigTelemetry.objects.filter(rig=self.rig, source="rig_agent").delete()
+        RigTelemetry.objects.create(
+            rig=self.rig,
+            hashrate_ths=Decimal("1000"),
+            power_actual_w=Decimal("3500"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="simulator",
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
+    def test_active_maintenance_window_excludes_rig(self):
+        MaintenanceWindow.objects.create(
+            rig=self.rig,
+            reason="Scheduled service",
+            category="planned",
+            started_at=timezone.now() - datetime.timedelta(minutes=1),
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1)
+
+    def test_one_contract_can_be_backed_by_multiple_physical_rigs(self):
+        self.rig.sellable_hashrate_ths = Decimal("50")
+        self.rig.save(update_fields=["sellable_hashrate_ths", "updated_at"])
+        RigTelemetry.objects.filter(rig=self.rig).update(hashrate_ths=Decimal("50"))
+        second = MiningRig.objects.create(
+            facility=self.facility,
+            name="Second Test SHA256 Rig",
+            serial_number="TEST-RIG-002",
+            make="Test",
+            model="Test ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("50"),
+            sellable_hashrate_ths=Decimal("50"),
+            power_draw_w=Decimal("175"),
+            efficiency_jth=Decimal("3.5"),
+            status=RigStatus.ONLINE,
+            is_sellable=True,
+        )
+        RigTelemetry.objects.create(
+            rig=second,
+            hashrate_ths=Decimal("50"),
+            power_actual_w=Decimal("175"),
+            uptime_seconds=600,
+            is_mining=True,
+            source="rig_agent",
+        )
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        rows = list(MinerRigAllocation.objects.filter(order=order).order_by("rig_id"))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sum((row.reserved_hashrate_ths for row in rows), Decimal("0")), Decimal("100"))
 
     def test_legacy_active_m2m_claim_blocks_unreconciled_rig(self):
         legacy = VirtualMiner.objects.create(
@@ -564,6 +620,24 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         self.assertEqual(allocation.status, MinerRigAllocationStatus.ACTIVE)
         self.assertEqual(allocation.miner_id, miner.pk)
         self.assertTrue(miner.allocated_rigs.filter(pk=self.rig.pk).exists())
+
+    def test_fulfilment_rechecks_rig_health_before_activation(self):
+        self.client.force_authenticate(user=self.staff)
+        order, _created = create_order(
+            self.user, OrderType.RENTAL, sku=self.sku, term_periods=1, quantity=1,
+        )
+        pay_order_with_balance(order, self.user)
+        self.rig.status = RigStatus.OFFLINE
+        self.rig.save(update_fields=["status", "updated_at"])
+        response = self.client.post(f"/api/v1/orders/{order.pk}/fulfill/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT, response.content)
+        order.refresh_from_db()
+        self.assertEqual(order.status, OrderStatus.PAID)
+        self.assertFalse(self.user.virtual_miners.filter(order=order).exists())
+        self.assertEqual(
+            MinerRigAllocation.objects.get(order=order).status,
+            MinerRigAllocationStatus.RESERVED,
+        )
 
     def test_fulfill_rental_quantity_and_term_create_active_miners(self):
         self._fund(Decimal("200"))
