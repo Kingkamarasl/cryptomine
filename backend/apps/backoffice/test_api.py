@@ -1958,7 +1958,7 @@ class CpanelLegacyAllocationReconciliationTests(APITestCase):
             category="planned",
             started_at=timezone.now() - timedelta(minutes=1),
         )
-        offline = self.make_rig(
+        self.make_rig(
             name="Offline Rig",
             serial_number="LEG-RIG-OFFLINE",
             sellable="200",
