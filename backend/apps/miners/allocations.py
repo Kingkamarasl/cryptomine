@@ -206,7 +206,7 @@ def reconcile_legacy_miner_backing(
     # back here because snapshot() never subtracted them from capacity totals.
     linked_rig_ids = set(str(value) for value in miner.allocated_rigs.values_list("pk", flat=True))
 
-    lock_ids = seen_rigs | set(previous_by_rig)
+    lock_ids = seen_rigs | set(previous_by_rig) | linked_rig_ids
     rigs = list(
         MiningRig.objects.select_for_update()
         .select_related("facility")
