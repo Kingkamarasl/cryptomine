@@ -338,6 +338,39 @@ def activate_upgrade_allocations(order, miner: VirtualMiner, required_hashrate: 
         miner.allocated_rigs.add(rig)
 
 
+def miner_has_complete_physical_backing(miner: VirtualMiner) -> bool:
+    """Check that every contracted TH/s is assigned to healthy physical rigs."""
+    if miner.is_sandbox:
+        return True
+    allocations = list(
+        MinerRigAllocation.objects.filter(
+            miner=miner,
+            status=MinerRigAllocationStatus.ACTIVE,
+        ).select_related("rig__facility")
+    )
+    if not allocations:
+        return False
+    allocated = sum((Decimal(row.reserved_hashrate_ths) for row in allocations), Decimal("0"))
+    if allocated != Decimal(miner.effective_hashrate_ths):
+        return False
+    allocation_rig_ids = {row.rig_id for row in allocations}
+    linked_rig_ids = set(miner.allocated_rigs.values_list("id", flat=True))
+    if allocation_rig_ids != linked_rig_ids:
+        return False
+    now = timezone.now()
+    for allocation in allocations:
+        rig = allocation.rig
+        if (
+            rig.status != RigStatus.ONLINE
+            or not rig.is_sellable
+            or rig.facility.status != FacilityStatus.OPERATIONAL
+            or _fresh_real_hashrate(rig, now) is None
+            or _rig_in_maintenance(rig, now)
+        ):
+            return False
+    return True
+
+
 @transaction.atomic
 def release_order_reservations(order, *, reason: str = "order_cancelled") -> int:
     """Release only unactivated reservations; active contract backing is immutable here."""
