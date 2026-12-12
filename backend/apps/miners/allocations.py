@@ -72,7 +72,7 @@ def _has_unreconciled_legacy_miners() -> bool:
         )
     ).filter(
         Q(active_allocated_hashrate__isnull=True)
-        | ~Q(active_allocated_hashrate=F("effective_hashrate_ths"))
+        | Q(active_allocated_hashrate__lt=F("effective_hashrate_ths"))
     ).exists()
 
 
@@ -360,7 +360,7 @@ def miner_has_complete_physical_backing(miner: VirtualMiner) -> bool:
     if not allocations:
         return False
     allocated = sum((Decimal(row.reserved_hashrate_ths) for row in allocations), Decimal("0"))
-    if allocated != Decimal(miner.effective_hashrate_ths):
+    if allocated < Decimal(miner.effective_hashrate_ths):
         return False
     allocation_rig_ids = {row.rig_id for row in allocations}
     linked_rig_ids = set(miner.allocated_rigs.values_list("id", flat=True))
