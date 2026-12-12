@@ -46,10 +46,10 @@ from apps.ledger.models import (
 from apps.ledger.services import ensure_user_account
 from apps.miners.allocations import (
     activate_order_allocations,
+    activate_upgrade_allocations,
     release_order_reservations,
     reserve_order_capacity,
     reserve_upgrade_capacity,
-    activate_upgrade_allocations,
 )
 from apps.miners.models import (
     BillingPeriod,
