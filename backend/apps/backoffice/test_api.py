@@ -766,25 +766,29 @@ class CpanelMinerAdminApiTests(APITestCase):
         self.client.force_authenticate(self.staff)
         expires_at = timezone.now() + timedelta(days=90)
 
-        response = self.client.post(
-            self.miners_url,
-            {
-                "user_email": self.customer.email,
-                "sku": sku.slug,
-                "name": "Customer contract",
-                "status": "active",
-                "term_periods": 3,
-                "billing_period": "month",
-                "auto_renew": True,
-                "started_at": timezone.now().isoformat(),
-                "expires_at": expires_at.isoformat(),
-                "notes": "Provisioned from a support request",
-                "allocation_note": "Rack A",
-                "is_sandbox": False,
-                "reason": "Customer completed a support-assisted purchase",
-            },
-            format="json",
-        )
+        active_payload = {
+            "user_email": self.customer.email,
+            "sku": sku.slug,
+            "name": "Customer contract",
+            "status": "active",
+            "term_periods": 3,
+            "billing_period": "month",
+            "auto_renew": True,
+            "started_at": timezone.now().isoformat(),
+            "expires_at": expires_at.isoformat(),
+            "notes": "Provisioned from a support request",
+            "allocation_note": "Rack A",
+            "is_sandbox": False,
+            "reason": "Customer completed a support-assisted purchase",
+        }
+        blocked_active = self.client.post(self.miners_url, active_payload, format="json")
+        self.assertEqual(blocked_active.status_code, 409, blocked_active.content)
+        self.assertEqual(blocked_active.data["error"]["code"], "physical_capacity_required")
+        self.assertFalse(VirtualMiner.objects.exists())
+
+        active_payload["status"] = "provisioning"
+        active_payload.pop("started_at")
+        response = self.client.post(self.miners_url, active_payload, format="json")
         self.assertEqual(response.status_code, 201, response.content)
 
         miner = VirtualMiner.objects.get(pk=response.data["id"])
@@ -799,7 +803,7 @@ class CpanelMinerAdminApiTests(APITestCase):
         self.assertEqual(miner.effective_efficiency_jth, sku.base_efficiency_jth)
         self.assertEqual(miner.billing_period, "month")
         self.assertIsNotNone(miner.provisioned_at)
-        self.assertIsNotNone(miner.started_at)
+        self.assertIsNone(miner.started_at)
         self.assertFalse(miner.is_sandbox)
 
         event = MinerEvent.objects.get(miner=miner, event_type=MinerEventType.PROVISIONED)
@@ -841,7 +845,7 @@ class CpanelMinerAdminApiTests(APITestCase):
         )
         update_audit = StaffAction.objects.get(action="miner.update", target_id=str(miner.pk))
         self.assertEqual(update_audit.reason, "Customer requested a temporary pause")
-        self.assertEqual(update_audit.before_state["status"], "active")
+        self.assertEqual(update_audit.before_state["status"], "provisioning")
         self.assertEqual(update_audit.after_state["status"], "suspended")
 
     def test_active_miner_requires_expiry_and_contract_fields_cannot_be_overwritten(self):
