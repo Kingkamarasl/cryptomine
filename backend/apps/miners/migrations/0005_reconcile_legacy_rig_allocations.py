@@ -1,7 +1,6 @@
 # Conservatively account for pre-allocation customer miners that already link to rigs.
 from decimal import Decimal
 
-import apps.common.fields
 import django.db.models.deletion
 import django.utils.timezone
 from django.db import migrations, models
