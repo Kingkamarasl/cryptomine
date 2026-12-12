@@ -54,6 +54,7 @@ from apps.miners.models import (
     VirtualMinerStatus,
 )
 from apps.pricing.models import Asset
+from apps.miners.allocations import activate_order_allocations, release_order_reservations, reserve_order_capacity
 
 from .models import (
     DiscountType,
@@ -332,6 +333,9 @@ def create_order(
         expires_at=now + datetime.timedelta(hours=24),
     )
 
+    if order_type == OrderType.RENTAL:
+        reserve_order_capacity(order, sku)
+
     OrderLine.objects.create(
         order=order,
         line_type=order_type,
@@ -470,12 +474,12 @@ def cancel_order(order: Order, user: User, *, reason: str = "") -> Order:
             updated_at=timezone.now(),
         )
         PromotionRedemption.objects.filter(order=order).update(reversed_at=timezone.now())
+        release_order_reservations(order, reason=reason or "paid_order_refunded")
         order.refresh_from_db()
         return order
 
-    # Unpaid: just cancel. sold_count only moves at fulfilment, so an unpaid
-    # order never reserved capacity and there is nothing to release (the old
-    # decrement here corrupted the counter on every create/cancel cycle).
+    # Release the physical reservation held while this order awaited payment.
+    release_order_reservations(order, reason=reason or "unpaid_order_cancelled")
     Order.objects.filter(pk=order.pk).update(
         status=OrderStatus.CANCELLED,
         cancelled_at=timezone.now(),
@@ -514,8 +518,9 @@ def fulfill_order(order: Order) -> Order:
     if order.order_type == OrderType.RENTAL and order.sku:
         sku = MinerSku.objects.select_for_update().get(pk=order.sku.pk)
         expires_at = now + _billing_delta(sku.billing_period, order.term_periods)
+        provisioned_miners = []
         for _unit in range(order.quantity):
-            VirtualMiner.objects.create(
+            provisioned_miners.append(VirtualMiner.objects.create(
                 user=order.user,
                 sku=sku,
                 order=order,
@@ -533,7 +538,8 @@ def fulfill_order(order: Order) -> Order:
                 provisioned_at=now,
                 started_at=now,
                 expires_at=expires_at,
-            )
+            ))
+        activate_order_allocations(order, provisioned_miners)
         MinerSku.objects.filter(pk=sku.pk).update(sold_count=F("sold_count") + order.quantity)
 
     elif order.order_type == OrderType.UPGRADE and order.module and order.miner:
