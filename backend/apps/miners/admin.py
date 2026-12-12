@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.utils import timezone
 
+from .allocations import miner_has_complete_physical_backing
+
 from .models import (
     HardwareModule,
     MinerEvent,
@@ -168,6 +170,7 @@ class VirtualMinerAdmin(admin.ModelAdmin):
     search_fields = ("user__email", "name", "sku__name")
     autocomplete_fields = ("user", "sku", "reward_asset")
     readonly_fields = (
+        "status",
         "base_hashrate_ths",
         "bonus_hashrate_ths",
         "effective_hashrate_ths",
@@ -271,6 +274,8 @@ class VirtualMinerAdmin(admin.ModelAdmin):
         updated = 0
         for miner in queryset.filter(status=VirtualMinerStatus.SUSPENDED):
             if not miner.expires_at or miner.expires_at < timezone.now():
+                continue
+            if not miner_has_complete_physical_backing(miner):
                 continue
             miner.status = VirtualMinerStatus.ACTIVE
             miner.save(update_fields=["status", "updated_at"])
