@@ -252,6 +252,7 @@ def create_order(
             "module_type": module.module_type, "price": str(module.price),
             "hashrate_bonus_ths": str(module.hashrate_bonus_ths),
             "power_draw_w_delta": str(module.power_draw_w_delta),
+            "efficiency_multiplier": str(module.efficiency_multiplier),
         }
         description = f"Upgrade {miner.sku.name} with {module.name} x{quantity}"
         ledger_account_code = revenue_code("module-sale", pay_asset.slug)
@@ -344,7 +345,12 @@ def create_order(
     if order_type == OrderType.RENTAL:
         reserve_order_capacity(order, sku)
     elif order_type == OrderType.UPGRADE:
-        reserve_upgrade_capacity(order, miner, module, quantity)
+        reserve_upgrade_capacity(
+            order,
+            miner,
+            Decimal(order.module_snapshot.get("hashrate_bonus_ths", "0")),
+            quantity,
+        )
 
     OrderLine.objects.create(
         order=order,
@@ -560,11 +566,17 @@ def fulfill_order(order: Order) -> Order:
             module=module,
             order=order,
             quantity=order.quantity,
-            price_paid=module.price,
-            price_paid_asset=module.price_asset,
-            hashrate_bonus_ths_at_install=module.hashrate_bonus_ths,
-            power_delta_w_at_install=module.power_draw_w_delta,
-            efficiency_multiplier_at_install=module.efficiency_multiplier,
+            price_paid=Decimal(order.module_snapshot.get("price", module.price)),
+            price_paid_asset=order.pay_asset,
+            hashrate_bonus_ths_at_install=Decimal(
+                order.module_snapshot.get("hashrate_bonus_ths", module.hashrate_bonus_ths)
+            ),
+            power_delta_w_at_install=Decimal(
+                order.module_snapshot.get("power_draw_w_delta", module.power_draw_w_delta)
+            ),
+            efficiency_multiplier_at_install=Decimal(
+                order.module_snapshot.get("efficiency_multiplier", module.efficiency_multiplier)
+            ),
         )
         HardwareModule.objects.filter(pk=module.pk).update(units_sold=F("units_sold") + order.quantity)
         installed = VirtualMinerModule.objects.filter(miner=miner, status="installed")
@@ -595,7 +607,7 @@ def fulfill_order(order: Order) -> Order:
         activate_upgrade_allocations(
             order,
             miner,
-            Decimal(module.hashrate_bonus_ths) * order.quantity,
+            Decimal(order.module_snapshot.get("hashrate_bonus_ths", module.hashrate_bonus_ths)) * order.quantity,
         )
 
     elif order.order_type == OrderType.RENEWAL and order.miner:
