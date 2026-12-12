@@ -76,4 +76,8 @@ jobs:
         env:
           DB_PASSWORD: ci-placeholder
           GRAFANA_ADMIN_PASSWORD: ci-placeholder
-        run: docker compose -f docker-compose.prod.yml config --quiet
+        run: |
+          # Compose references the deployment env file as well as shell interpolation.
+          # CI creates an empty placeholder; real secrets are never used here.
+          touch .env
+          docker compose -f docker-compose.prod.yml config --quiet
