@@ -757,6 +757,10 @@ function SandboxMinerDetailPage() {
     )
   }
 
+  return <SandboxMinerSimulatorPage miner={miner} />
+}
+
+function SandboxMinerSimulatorPage({ miner }: { miner: (typeof SANDBOX_MINERS)[number] }) {
   const hardwareClass = classifyAlgorithm(miner.algorithm)
   const profile = hardwareProfile(hardwareClass)
 
