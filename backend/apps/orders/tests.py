@@ -281,6 +281,44 @@ class OrderCreationTests(OrderFixtureMixin, TestCase):
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(MinerRigAllocation.objects.filter(order=first).count(), 1)
 
+    def test_hashrate_upgrade_reserves_incremental_physical_capacity(self):
+        self.module.hashrate_bonus_ths = Decimal("25")
+        self.module.save(update_fields=["hashrate_bonus_ths", "updated_at"])
+        miner = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm=self.sku.algorithm,
+            reward_asset=self.sku.reward_asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.PROVISIONING,
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        order, _created = create_order(
+            self.user, OrderType.UPGRADE, module=self.module, miner=miner, quantity=2,
+        )
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.RESERVED)
+        self.assertEqual(allocation.reserved_hashrate_ths, Decimal("50"))
+
+    def test_upgrade_cannot_be_sold_without_incremental_fleet_capacity(self):
+        self.module.hashrate_bonus_ths = Decimal("1001")
+        self.module.save(update_fields=["hashrate_bonus_ths", "updated_at"])
+        miner = VirtualMiner.objects.create(
+            user=self.user,
+            sku=self.sku,
+            algorithm=self.sku.algorithm,
+            reward_asset=self.sku.reward_asset,
+            base_hashrate_ths=Decimal("100"),
+            effective_hashrate_ths=Decimal("100"),
+            status=VirtualMinerStatus.PROVISIONING,
+            expires_at=timezone.now() + datetime.timedelta(days=30),
+        )
+        with self.assertRaises(PhysicalCapacityError):
+            create_order(self.user, OrderType.UPGRADE, module=self.module, miner=miner, quantity=1)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(MinerRigAllocation.objects.count(), 0)
+
     def test_kyc_tier_too_low_cannot_rent(self):
         self.user.kyc_tier = 0
         self.user.save()
@@ -714,3 +752,7 @@ class OrderFulfillTests(OrderFixtureMixin, APITestCase):
         miner.refresh_from_db()
         self.assertEqual(Decimal(miner.effective_hashrate_ths), Decimal("110"))
         self.assertEqual(Decimal(miner.effective_power_w), Decimal("600"))
+        allocation = MinerRigAllocation.objects.get(order=order)
+        self.assertEqual(allocation.status, MinerRigAllocationStatus.ACTIVE)
+        self.assertEqual(allocation.miner_id, miner.pk)
+        self.assertEqual(allocation.reserved_hashrate_ths, Decimal("10"))
