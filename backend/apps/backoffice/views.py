@@ -41,6 +41,7 @@ from apps.miners.allocations import (
 from apps.miners.models import (
     MinerEvent,
     MinerEventType,
+    MinerRigAllocation,
     MinerRigAllocationStatus,
     MinerSku,
     VirtualMiner,
