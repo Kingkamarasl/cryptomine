@@ -55,10 +55,9 @@ from .serializers import (
     CpanelMinerSerializer,
     CpanelMinerSkuSerializer,
     CpanelMinerSkuWriteSerializer,
-    CpanelLegacyAllocationMinerSerializer,
     CpanelLegacyAllocationReconcileSerializer,
+    CpanelLegacyAllocationResultSerializer,
     CpanelLegacyAllocationResponseSerializer,
-    CpanelPhysicalRigCandidateSerializer,
     CpanelRigControlSerializer,
     CpanelRigFaultSerializer,
     CpanelRigSerializer,
@@ -861,7 +860,7 @@ class CpanelLegacyAllocationReconciliationDetailView(CpanelAPIView):
     @extend_schema(
         summary="Reconcile a legacy miner to physical rigs",
         request=CpanelLegacyAllocationReconcileSerializer,
-        responses={200: CpanelLegacyAllocationResponseSerializer},
+        responses={200: CpanelLegacyAllocationResultSerializer},
     )
     @transaction.atomic
     def post(self, request, miner_id):
