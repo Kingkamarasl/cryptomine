@@ -22,7 +22,6 @@ from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, Minin
 from apps.ledger.models import Account, EntryLine, EntryStatus, EntryType, JournalEntry
 from apps.ledger.services import ensure_user_account
 from apps.miners.allocations import PhysicalCapacityError
-from apps.miners.tasks import expire_virtual_miners
 from apps.miners.models import (
     HardwareModule,
     MinerRigAllocation,
@@ -32,6 +31,7 @@ from apps.miners.models import (
     VirtualMinerModule,
     VirtualMinerStatus,
 )
+from apps.miners.tasks import expire_virtual_miners
 from apps.pricing.models import Asset
 
 from .models import (
