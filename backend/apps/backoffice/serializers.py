@@ -566,6 +566,16 @@ class CpanelRigFaultSerializer(serializers.Serializer):
     fault_details = serializers.CharField(max_length=255, required=False, allow_blank=True)
     reason = serializers.CharField(max_length=255, allow_blank=False)
 
+class CpanelLegacyAllocationCurrentRigSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    serial_number = serializers.CharField()
+    facility_code = serializers.CharField()
+    status = serializers.CharField()
+    allocated_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
+    conservative_legacy_claim = serializers.BooleanField()
+
+
 class CpanelLegacyAllocationMinerSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     user_email = serializers.EmailField()
@@ -576,6 +586,7 @@ class CpanelLegacyAllocationMinerSerializer(serializers.Serializer):
     effective_hashrate_ths = serializers.DecimalField(max_digits=38, decimal_places=18)
     expires_at = serializers.DateTimeField(allow_null=True)
     created_at = serializers.DateTimeField()
+    current_rigs = CpanelLegacyAllocationCurrentRigSerializer(many=True)
 
 
 class CpanelPhysicalRigCandidateSerializer(serializers.Serializer):
