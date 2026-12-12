@@ -120,7 +120,12 @@ def reserve_order_capacity(order, sku) -> list[MinerRigAllocation]:
 
     remaining_by_rig: dict[str, Decimal] = {}
     for rig in rigs:
-        if _rig_in_maintenance(rig, now) or _has_unreconciled_legacy_claim(rig):
+        real_hashrate = _fresh_real_hashrate(rig, now)
+        if (
+            real_hashrate is None
+            or _rig_in_maintenance(rig, now)
+            or _has_unreconciled_legacy_claim(rig)
+        ):
             continue
         committed = MinerRigAllocation.objects.filter(
             rig=rig,
