@@ -2359,3 +2359,90 @@ class CpanelPhysicalAllocationLedgerTests(APITestCase):
         self.client.force_authenticate(self.customer)
         denied = self.client.get(self.url)
         self.assertEqual(denied.status_code, 403)
+
+
+class CpanelFleetOperationsHealthTests(APITestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            email="fleet-health-staff@example.com",
+            password=PASSWORD,
+            is_staff=True,
+            mfa_enabled=True,
+        )
+        self.customer = User.objects.create_user(email="fleet-health-customer@example.com", password=PASSWORD)
+        self.facility = Facility.objects.create(
+            name="Fleet Health Facility",
+            code="FH-01",
+            country="IS",
+            status=FacilityStatus.OPERATIONAL,
+        )
+        self.url = "/api/v1/backoffice/cpanel/fleet/operations/"
+
+    def make_rig(self, *, name, serial, source, recorded_at=None, collector_status="ok"):
+        rig = MiningRig.objects.create(
+            facility=self.facility,
+            name=name,
+            serial_number=serial,
+            make="Test",
+            model="SHA256 ASIC",
+            algorithm="sha256",
+            nominal_hashrate_ths=Decimal("100"),
+            measured_hashrate_ths=Decimal("90"),
+            sellable_hashrate_ths=Decimal("80"),
+            power_draw_w=Decimal("3000"),
+            efficiency_jth=Decimal("3"),
+            status=RigStatus.ONLINE,
+            last_collector_status=collector_status,
+            last_collector_at=timezone.now(),
+            last_collector_error="Collector timeout" if collector_status == "error" else "",
+        )
+        RigTelemetry.objects.create(
+            rig=rig,
+            recorded_at=recorded_at or timezone.now(),
+            hashrate_ths=Decimal("90"),
+            power_actual_w=Decimal("3000"),
+            uptime_seconds=900,
+            is_mining=True,
+            source=source,
+        )
+        return rig
+
+    def test_health_distinguishes_real_simulated_stale_and_collector_failure(self):
+        real = self.make_rig(name="Real rig", serial="FH-REAL", source="rig_agent")
+        self.make_rig(name="Sim rig", serial="FH-SIM", source="simulator")
+        self.make_rig(
+            name="Stale rig",
+            serial="FH-STALE",
+            source="rig_http",
+            recorded_at=timezone.now() - timedelta(minutes=30),
+            collector_status="error",
+        )
+        MaintenanceWindow.objects.create(
+            rig=real,
+            reason="Planned inspection",
+            category="planned",
+            started_at=timezone.now() - timedelta(minutes=5),
+        )
+
+        self.client.force_authenticate(self.staff)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["totals"]["rigs"], 3)
+        self.assertEqual(response.data["totals"]["real_telemetry_fresh"], 1)
+        self.assertEqual(response.data["totals"]["simulator_latest"], 1)
+        self.assertEqual(response.data["totals"]["telemetry_stale_or_missing"], 1)
+        self.assertEqual(response.data["totals"]["collector_errors"], 1)
+
+        facility = response.data["facilities"][0]
+        real_row = next(row for row in facility["rigs"] if row["id"] == str(real.pk))
+        self.assertTrue(real_row["real_telemetry_fresh"])
+        self.assertTrue(real_row["active_maintenance"])
+        stale_row = next(row for row in facility["rigs"] if row["serial_number"] == "FH-STALE")
+        self.assertEqual(stale_row["telemetry_source"], "rig_http")
+        self.assertFalse(stale_row["real_telemetry_fresh"])
+        self.assertEqual(stale_row["collector_error"], "Collector timeout")
+
+    def test_non_staff_cannot_access_fleet_operations_health(self):
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 403)
