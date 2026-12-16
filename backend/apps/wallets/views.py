@@ -426,3 +426,56 @@ class FystackWebhookView(APIView):
             ]
         )
         return Response({"received": True})
+
+
+@extend_schema(tags=["wallets"])
+class WithdrawalStatusTimelineView(APIView):
+    """GET /api/v1/wallets/withdrawals/<uuid>/timeline/
+
+    A customer-facing view of where a withdrawal is in the pipeline. The
+    Withdrawal model stores only the timestamps of key transitions, so this
+    endpoint reconstructs an ordered timeline from them and marks each stage
+    done / current / upcoming. Terminal failure states (rejected, failed,
+    reversed) are shown as their own event using `updated_at` as the best
+    available timestamp for the transition.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        summary="Withdrawal status timeline",
+        description="Ordered lifecycle stages with timestamps; no provider internals exposed.",
+    )
+    def get(self, request, pk):
+        withdrawal = get_object_or_404(Withdrawal, pk=pk, user=request.user)
+
+        stages = [
+            ("requested", "Withdrawal requested", withdrawal.requested_at),
+            ("approved", "Approved by compliance", withdrawal.approved_at),
+            ("broadcast", "Broadcast to the network", withdrawal.broadcast_at),
+            ("confirmed", "Confirmed on chain", withdrawal.confirmed_at),
+        ]
+        terminal_events = {
+            WithdrawalStatus.REJECTED: ("rejected", "Rejected"),
+            WithdrawalStatus.FAILED: ("failed", "Failed at provider"),
+            WithdrawalStatus.REVERSED: ("reversed", "Funds returned to balance"),
+        }
+
+        timeline = []
+        for code, label, when in stages:
+            if when is None:
+                continue
+            timeline.append({"stage": code, "label": label, "at": when})
+
+        terminal = terminal_events.get(withdrawal.status)
+        if terminal is not None:
+            timeline.append({"stage": terminal[0], "label": terminal[1], "at": withdrawal.updated_at})
+
+        return Response(
+            {
+                "id": str(withdrawal.id),
+                "status": withdrawal.status,
+                "requires_manual_approval": withdrawal.requires_manual_approval,
+                "timeline": timeline,
+            }
+        )

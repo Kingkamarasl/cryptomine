@@ -18,9 +18,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { IconAlert, IconCopy, IconShield, IconWallet } from '../components/icons'
+import { IconAlert, IconCopy, IconDownload, IconShield, IconWallet } from '../components/icons'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, KeyValue, SectionHeading } from '../components/ui'
 import { api, newRequestId } from '../lib/api'
+import { cn } from '../lib/cn'
 import { formatCrypto, formatFiat, shortenAddress, shortenTx, timeAgo } from '../lib/format'
 import { FALLBACK_META, usePlatformMeta } from '../lib/platformMeta'
 import { SANDBOX_BALANCES, SANDBOX_DEPOSITS } from '../lib/sandbox'
@@ -39,7 +40,48 @@ interface WithdrawalRow {
   total_debited: string
   status: string
   requested_at: string
+  approved_at: string | null
+  broadcast_at: string | null
+  confirmed_at: string | null
+  rejection_reason: string
   tx_hash: string
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1'
+
+/** Cookie-authenticated file download; `api.request` assumes JSON responses. */
+async function downloadCsv(path: string, filename: string) {
+  const response = await fetch(`${API_BASE}${path}`, { credentials: 'include', headers: { Accept: 'text/csv' } })
+  if (!response.ok) throw new Error(`Download failed (${response.status})`)
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+/** Ordered lifecycle stages rendered from the timestamps already present on
+ * the withdrawal row — no extra request needed to draw the pipeline. */
+const WITHDRAWAL_STAGES: ReadonlyArray<{ key: keyof WithdrawalRow; label: string }> = [
+  { key: 'requested_at', label: 'Requested' },
+  { key: 'approved_at', label: 'Approved by compliance' },
+  { key: 'broadcast_at', label: 'Broadcast to network' },
+  { key: 'confirmed_at', label: 'Confirmed on chain' },
+]
+
+const TERMINAL_WITHDRAWAL_STATUSES: Record<string, string> = {
+  rejected: 'Rejected',
+  failed: 'Failed at provider',
+  reversed: 'Funds returned to balance',
+}
+
+function withdrawalStageState(row: WithdrawalRow, index: number): 'done' | 'current' | 'upcoming' {
+  const reached = WITHDRAWAL_STAGES.slice(0, index + 1).filter((stage) => row[stage.key]).length
+  if (reached <= index) return 'upcoming'
+  const allReached = WITHDRAWAL_STAGES.every((stage) => row[stage.key])
+  return allReached || index === reached - 1 ? 'current' : 'done'
 }
 
 export function WalletPage() {
@@ -167,7 +209,19 @@ export function WalletPage() {
 
       {!sandboxActive ? (
         <Card>
-          <CardHeader title="Withdrawal history" subtitle="Every request is held until a compliance reviewer approves it" />
+          <CardHeader
+            title="Withdrawal history"
+            subtitle="Every request is held until a compliance reviewer approves it"
+            action={
+              <Button
+                variant="secondary"
+                icon={<IconDownload />}
+                onClick={() => void downloadCsv('/ledger/statement.csv', 'cryptomine-statement.csv')}
+              >
+                Statement (CSV)
+              </Button>
+            }
+          />
           {withdrawals.length === 0 ? (
             <EmptyState title="No withdrawals yet" icon={<IconAlert />}>
               Requested withdrawals appear here with their approval and settlement status.
@@ -188,8 +242,8 @@ export function WalletPage() {
                 <tbody className="divide-y divide-border-subtle">
                   {withdrawals.map((row) => (
                     <tr key={row.id}>
-                      <td className="py-3 pr-4 font-medium text-text-primary">{row.asset.symbol}</td>
-                      <td className="max-w-xs truncate py-3 pr-4 font-mono text-xs text-text-secondary">
+                      <td className="py-3 pr-4 align-top font-medium text-text-primary">{row.asset.symbol}</td>
+                      <td className="max-w-xs truncate py-3 pr-4 align-top font-mono text-xs text-text-secondary">
                         {shortenAddress(row.destination_address)}
                       </td>
                       <td className="tabular py-3 pr-4 text-right font-mono text-xs">{formatCrypto(row.amount, row.asset)}</td>
@@ -211,6 +265,11 @@ export function WalletPage() {
                         {timeAgo(row.requested_at)}
                       </td>
                     </tr>
+                    <tr key={`${row.id}-pipeline`} className="border-b border-border-subtle last:border-0">
+                      <td colSpan={6} className="pb-3 pl-1">
+                        <WithdrawalPipeline row={row} />
+                      </td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -219,6 +278,45 @@ export function WalletPage() {
         </Card>
       ) : null}
     </div>
+  )
+}
+
+/** Inline pipeline for one withdrawal: requested → approved → broadcast →
+ * confirmed, or the terminal event (rejected / failed / reversed) with the
+ * reason when the backend recorded one. */
+function WithdrawalPipeline({ row }: { row: WithdrawalRow }) {
+  const terminal = TERMINAL_WITHDRAWAL_STATUSES[row.status]
+  return (
+    <ol className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Withdrawal status timeline">
+      {WITHDRAWAL_STAGES.map((stage, index) => {
+        const state = withdrawalStageState(row, index)
+        const when = row[stage.key]
+        return (
+          <li key={stage.key} className="flex items-center gap-1.5 text-xs">
+            <span
+              aria-hidden
+              className={cn(
+                'size-2 rounded-full',
+                state === 'upcoming' ? 'border border-border-strong bg-transparent' : state === 'current' ? 'bg-accent-400' : 'bg-accent-500',
+              )}
+            />
+            <span className={state === 'upcoming' ? 'text-text-muted' : 'text-text-secondary'}>
+              {stage.label}
+              {typeof when === 'string' && when ? (
+                <span className="ml-1 font-mono text-[0.6875rem] text-text-muted">{new Date(when).toLocaleString()}</span>
+              ) : null}
+            </span>
+          </li>
+        )
+      })}
+      {terminal ? (
+        <li className="flex items-center gap-1.5 text-xs">
+          <span aria-hidden className="size-2 rounded-full bg-danger-500" />
+          <span className="font-medium text-danger-400">{terminal}</span>
+          {row.rejection_reason ? <span className="text-text-muted">— {row.rejection_reason}</span> : null}
+        </li>
+      ) : null}
+    </ol>
   )
 }
 

@@ -17,6 +17,7 @@ from django.conf import settings
 from django.contrib import admin as django_admin
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.test import RequestFactory, TestCase, override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -139,8 +140,6 @@ class WithdrawalFixtureMixin:
 
     def _approve(self, withdrawal: Withdrawal) -> Withdrawal:
         """Simulate a control-panel approver (status only, no provider call)."""
-        from django.utils import timezone
-
         Withdrawal.objects.filter(pk=withdrawal.pk).update(
             status=WithdrawalStatus.APPROVED,
             approved_at=timezone.now(),
@@ -790,3 +789,49 @@ class CpanelWithdrawalDecisionTests(WithdrawalFixtureMixin, APITestCase):
             format="json",
         )
         self.assertEqual(allowed.status_code, status.HTTP_200_OK, allowed.content)
+
+
+class WithdrawalTimelineTests(WithdrawalFixtureMixin, APITestCase):
+    """GET /api/v1/wallets/<id>/timeline/ renders the customer-facing pipeline.
+
+    The view must only expose stages whose timestamps exist, mark terminal
+    failures as their own event, and never leak another customer's withdrawal.
+    """
+
+    def setUp(self):
+        self._setUp_fixture()
+        self.client.force_authenticate(user=self.user)
+        self.withdrawal, _created = self._request()
+
+    def _get(self, withdrawal=None):
+        return self.client.get(f"/api/v1/wallets/withdrawals/{(withdrawal or self.withdrawal).pk}/timeline/")
+
+    def test_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self._get().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_pending_shows_only_requested_stage(self):
+        response = self._get()
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["status"], WithdrawalStatus.PENDING_APPROVAL)
+        self.assertEqual([event["stage"] for event in response.data["timeline"]], ["requested"])
+
+    def test_approved_and_broadcast_stages_append_in_order(self):
+        self._approve(self.withdrawal)
+        Withdrawal.objects.filter(pk=self.withdrawal.pk).update(broadcast_at=timezone.now())
+        stages = [event["stage"] for event in self._get().data["timeline"]]
+        self.assertEqual(stages, ["requested", "approved", "broadcast"])
+
+    def test_rejected_terminal_event_is_appended(self):
+        Withdrawal.objects.filter(pk=self.withdrawal.pk).update(
+            status=WithdrawalStatus.REJECTED, rejection_reason="Address not trusted"
+        )
+        response = self._get()
+        stages = [event["stage"] for event in response.data["timeline"]]
+        self.assertIn("rejected", stages)
+        self.assertEqual(response.data["timeline"][-1]["label"], "Rejected")
+
+    def test_other_customers_withdrawal_is_not_found(self):
+        stranger = User.objects.create_user(email="stranger@example.com", password=PASSWORD)
+        self.client.force_authenticate(user=stranger)
+        self.assertEqual(self._get().status_code, status.HTTP_404_NOT_FOUND)
