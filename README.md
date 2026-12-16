@@ -1,8 +1,24 @@
-# CryptoMine
+<h1 align="center">CryptoMine</h1>
+
+<p align="center">
+  <a href="#quickstart"><img src="https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white" alt="Django 5.2"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white" alt="Python 3.13"></a>
+  <a href="#frontend"><img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19"></a>
+  <a href="#frontend"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
+  <a href="https://github.com/Kingkamarasl/cryptomine/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Kingkamarasl/cryptomine/ci.yml?branch=master&label=CI&logo=githubactions&logoColor=white" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Proprietary-red" alt="License: Proprietary"></a>
+  <a href="ABOUT.md"><img src="https://img.shields.io/badge/About-CryptoMine-blueviolet" alt="About"></a>
+  <a href="#the-five-invariants"><img src="https://img.shields.io/badge/Ledger-Double--entry-yellowgreen" alt="Double-entry ledger"></a>
+  <a href="#compliance-global-operation-eu-home-jurisdiction"><img src="https://img.shields.io/badge/KYC-Amber%20Group-orange" alt="KYC / AML posture"></a>
+</p>
 
 Virtual miner rental platform. Customers rent a slice of **hashrate on hardware
 the operator owns and operates**, upgrade it with hardware modules, and receive a
 pro-rata share of what the fleet actually mines.
+
+> New here? Read [ABOUT.md](ABOUT.md) for what this project is (and is not),
+> and [LICENSE](LICENSE) before using the code — redistribution and commercial
+> use are restricted.
 
 Django 5.2 (Python 3.13) + DRF backend, React 19 + Vite + TypeScript frontend,
 Fystack for MPC custody, PostgreSQL and Redis in production.
@@ -544,3 +560,10 @@ Fystack keys/webhook verification + sweep/treasury configuration, encrypted
 private KYC object storage, KMS-backed field-encryption keys, jurisdiction/MiCA
 authorisation, and alert notification routing for Prometheus/Grafana.
 
+
+## License & further reading
+
+- [ABOUT.md](ABOUT.md) — project purpose, scope, architecture summary and maintainer.
+- [LICENSE](LICENSE) — proprietary license: evaluation and contribution use is
+  permitted; redistribution and any commercial or hosted use require a separate
+  written agreement.
