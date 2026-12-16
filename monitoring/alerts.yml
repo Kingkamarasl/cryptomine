@@ -1,0 +1,77 @@
+groups:
+  - name: cryptomine_operational
+    rules:
+      - alert: CryptoMineApiDown
+        expr: up{job="cryptomine"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: CryptoMine API metrics are unreachable
+
+      - alert: CryptoMineDatabaseDown
+        expr: cryptomine_database_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: CryptoMine database connectivity check is failing
+
+      - alert: CryptoMineCacheDown
+        expr: cryptomine_cache_up == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: CryptoMine cache connectivity check is failing
+
+      - alert: CryptoMineFailedWebhooks
+        # The underlying metric is a gauge of rows in the database, so it never
+        # returns to zero once a failure exists. `> 0` therefore fired forever
+        # and was ignored within a week. Alert on *new* failures instead.
+        expr: delta(cryptomine_failed_webhooks_total[1h]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: New failed Fystack webhooks require operational review
+
+      - alert: CryptoMineCustodyApiFailures
+        expr: cryptomine_custody_api_failures_24h_total > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Custody API failures exceeded the operational threshold
+
+      - alert: CryptoMinePendingWithdrawalsAged
+        expr: cryptomine_withdrawals_pending_total > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: Withdrawals have been pending approval for over one hour
+
+      - alert: CryptoMineUnsweptDeposits
+        expr: cryptomine_credited_deposits_unswept_total > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 100 credited deposits remain unswept
+
+      - alert: PostgresExporterDown
+        expr: up{job="postgres"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PostgreSQL exporter is unreachable
+
+      - alert: RedisExporterDown
+        expr: up{job="redis"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Redis exporter is unreachable

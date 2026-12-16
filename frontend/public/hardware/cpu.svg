@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-labelledby="title desc">
+  <title id="title">CPU node illustration</title>
+  <desc id="desc">Stylised processor package with pins and a server chassis base.</desc>
+  <rect width="320" height="180" fill="#0b1220"/>
+  <rect x="112" y="34" width="96" height="96" rx="10" fill="#132033" stroke="#fbbf24" stroke-width="2"/>
+  <rect x="132" y="54" width="56" height="56" rx="5" fill="#1c2c44" stroke="#fbbf24" stroke-width="1.5"/>
+  <g stroke="#fbbf24" stroke-width="2" stroke-linecap="round">
+    <path d="M128 34v-10M144 34v-10M160 34v-10M176 34v-10M192 34v-10"/>
+    <path d="M128 130v10M144 130v10M160 130v10M176 130v10M192 130v10"/>
+    <path d="M112 50h-10M112 66h-10M112 82h-10M112 98h-10M112 114h-10"/>
+    <path d="M208 50h10M208 66h10M208 82h10M208 98h10M208 114h10"/>
+  </g>
+  <rect x="78" y="146" width="164" height="8" rx="4" fill="#475569"/>
+  <text x="160" y="176" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">CPU node · general-purpose cores</text>
+</svg>

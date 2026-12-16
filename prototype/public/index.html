@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CryptoMine — Hosted Hashrate Marketplace</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>
+ .hero{max-width:960px;margin:40px auto;padding:0 24px;text-align:center}
+ .hero h1{font-size:2.4rem;line-height:1.15;background:linear-gradient(90deg,#fff,#9ecbff);-webkit-background-clip:text;background-clip:text;color:transparent}
+ .hero p{color:var(--muted);font-size:1.05rem;max-width:640px;margin:14px auto 26px}
+ .feat{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:44px;text-align:left}
+ @media(max-width:860px){.feat{grid-template-columns:1fr}}
+ .feat .card b{display:block;margin-bottom:6px}
+ body{background:radial-gradient(1000px 500px at 50% -10%, rgba(247,147,26,.12), transparent), var(--bg)}
+</style>
+</head>
+<body>
+<div class="hero">
+  <h1>Rent real Bitcoin miners.<br>Watch every hash they make.</h1>
+  <p>CryptoMine lists specific physical units from our own facilities — full hardware specs, live telemetry, honest estimates clearly labelled as estimates. No fictional capacity, ever.</p>
+  <div style="display:flex;gap:12px;justify-content:center">
+    <a class="btn" style="display:inline-block" href="/login.html">Sign in</a>
+    <a class="btn ghost" style="display:inline-block" href="/login.html">Create account</a>
+  </div>
+  <div class="feat">
+    <div class="card"><b>⛏ Hardware-backed marketplace</b><span class="small muted">Every listing maps to a serial-numbered rig on-site, with photos, power draw and measured hashrate.</span></div>
+    <div class="card"><b>📊 Professional miner telemetry</b><span class="small muted">Live hashrate, temperature, fan speed, pool connection, uptime — with data provenance shown per reading.</span></div>
+    <div class="card"><b>◎ Ledger-grade wallet</b><span class="small muted">Deposit confirmations, withdrawal approvals, earnings breakdowns, statements and reconciliation built from actual records.</span></div>
+  </div>
+</div>
+<script>
+fetch('/api/auth/me', { credentials: 'same-origin' }).then(r => r.json()).then(({ user }) => {
+  if (user) location.href = user.role === 'admin' ? '/cpanel.html' : '/dashboard.html';
+});
+</script>
+</body>
+</html>

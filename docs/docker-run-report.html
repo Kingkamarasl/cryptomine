@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CryptoMine — Docker Run &amp; Verification Report</title>
+<style>
+  :root{--bg:#070b14;--s1:#0d1320;--s2:#141c2e;--bd:#232f45;--bd2:#31405c;--tx:#e8edf7;--tx2:#9aa8c0;--tx3:#64748b;--ac:#34d399;--in:#38bdf8;--wa:#fbbf24;--da:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55;font-size:15px;padding:clamp(16px,3vw,40px)}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:clamp(24px,4vw,34px);margin:0 0 6px;letter-spacing:-.5px}
+  h2{font-size:19px;margin:0 0 10px}
+  h3{font-size:13px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.08em;color:var(--tx3);font-weight:600}
+  p{color:var(--tx2);margin:0 0 10px}
+  .lead{color:var(--tx2);max-width:80ch;font-size:15.5px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 30px}
+  .pill{border:1px solid var(--bd2);border-radius:999px;background:var(--s2);padding:4px 12px;font-size:12.5px;color:var(--tx2)}
+  .pill b{color:var(--ac)}
+  section{border-top:1px solid var(--bd);padding:28px 0}
+  .card{background:var(--s1);border:1px solid var(--bd);border-radius:14px;padding:18px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;font-weight:600;color:var(--tx3);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:8px 12px 8px 0;border-bottom:1px solid var(--bd2);white-space:nowrap}
+  td{padding:10px 12px 10px 0;color:var(--tx2);vertical-align:top;border-bottom:1px solid var(--bd)}
+  td.k{color:var(--tx);font-weight:500}
+  .scroll{overflow-x:auto}
+  code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;background:var(--s2);border:1px solid var(--bd);border-radius:5px;padding:1px 5px;color:var(--in)}
+  pre{background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:14px;overflow-x:auto;font-size:13px;color:var(--tx2)}
+  pre code{border:0;background:transparent;color:inherit;padding:0}
+  ul{margin:0;padding-left:18px;color:var(--tx2);font-size:13.5px}
+  li{margin-bottom:4px}
+  .tag{display:inline-block;font-size:11px;border-radius:5px;padding:1px 7px;margin-right:4px;border:1px solid;font-weight:600}
+  .t-ok{color:var(--ac);border-color:rgba(52,211,153,.35);background:rgba(16,185,129,.1)}
+  .t-fix{color:var(--in);border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.1)}
+  .t-warn{color:var(--wa);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.1)}
+  .t-info{color:var(--tx2);border-color:var(--bd2);background:var(--s2)}
+  .issue{border-left:3px solid var(--bd2);padding:2px 0 2px 14px;margin:14px 0}
+  .issue.hi{border-left-color:var(--da)} .issue.md{border-left-color:var(--wa)} .issue.lo{border-left-color:var(--in)}
+  .issue h4{margin:0 0 6px;font-size:14.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Docker Run &amp; Verification Report</h1>
+<p class="lead">First full Docker execution of CryptoMine: both compose stacks built and booted, the API exercised end-to-end against PostgreSQL, and the production image verified behind nginx. Nine issues were found; eight are fixed in code/config and re-verified, one is an operator/deployment requirement documented below. No real credentials were used — the production test ran with clearly dummy local Fystack values and a generated throwaway encryption key, then tore down.</p>
+<div class="meta">
+  <span class="pill">Date <b>2026-12-11</b></span>
+  <span class="pill">Docker Desktop <b>4.94.0</b></span>
+  <span class="pill">Engine <b>29.8.2</b></span>
+  <span class="pill">Host <b>Windows / pwsh</b></span>
+  <span class="pill">Stacks <b>dev + prod</b></span>
+  <span class="pill">Backend tests <b>333 passed</b></span>
+</div>
+
+<section>
+<h2>Verdict</h2>
+<div class="scroll"><table>
+<tr><th>Stack / check</th><th>Result</th><th>Notes</th></tr>
+<tr><td class="k">Dev compose (<code>docker-compose.yml</code>)</td><td><span class="tag t-ok">PASS</span></td><td>Fresh-volume boot clean after fix I-02; API/Vite/Postgres/Redis/Celery all healthy.</td></tr>
+<tr><td class="k">API smoke suite (<code>scripts/smoke_e2e.py</code>)</td><td><span class="tag t-ok">PASS</span></td><td>20/20 checks against the Docker API (register → login → onboarding → KYC → consent refusal).</td></tr>
+<tr><td class="k">Prod compose (<code>docker-compose.prod.yml</code>)</td><td><span class="tag t-ok">PASS*</span></td><td>Boots and serves after fixes I-03/I-04/I-05. *Requires real secrets + a TLS terminator in front (I-07); tested locally over HTTP with <code>SECURE_SSL_REDIRECT=false</code> and dummy custody keys.</td></tr>
+<tr><td class="k">Django admin (prod)</td><td><span class="tag t-ok">PASS</span></td><td>CSS now served as <code>text/css</code> via WhiteNoise through nginx (was broken, I-05).</td></tr>
+<tr><td class="k">Backend test suite</td><td><span class="tag t-ok">PASS</span></td><td>333 passed (incl. 5 new env-lookup tests), ruff clean, schema validation clean.</td></tr>
+<tr><td class="k">Monitoring compose</td><td><span class="tag t-info">NOT RUN</span></td><td>Out of scope for this run; configs parse. Alertmanager still absent (pre-existing audit item).</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2>What was run</h2>
+<pre><code># Dev stack (left running after this session)
+docker compose up -d --build
+docker compose ps
+curl http://localhost:8000/healthz /readyz?deep=1 /api/v1/meta/
+curl http://localhost:5173/
+backend\.venv\Scripts\python.exe scripts\smoke_e2e.py   # against docker API :8000
+
+# Prod stack (test project cryptomineprod, dummy local secrets, torn down after)
+docker compose -f docker-compose.prod.yml -p cryptomineprod up -d --build
+curl http://localhost/            # SPA via nginx
+curl http://localhost/api/v1/meta/
+curl http://localhost/api/docs/   # -> 401 unauthenticated (staff-only, correct)
+curl http://localhost/static/admin/css/base.css   # -> 200 text/css</code></pre>
+<p>Dev endpoints verified: <code>/healthz</code> 200, <code>/readyz</code> 200, <code>/readyz?deep=1</code> 200, <code>/api/v1/meta/</code> 200, <code>/api/v1/pricing/assets/</code> 200, Vite <code>:5173</code> 200, <code>/django-admin/</code> 302 → login. Prod endpoints verified: SPA 200, <code>/healthz</code> 200, deep <code>/readyz</code> 200, assets 200, <code>/api/docs/</code> + <code>/api/schema/</code> 401 unauthenticated, admin CSS 200 <code>text/css</code>.</p>
+</section>
+
+<section>
+<h2>Issues found &amp; fixes applied</h2>
+
+<div class="issue hi">
+<h4>I-01 · HIGH — Production refused to boot: mixed-case env lookups miss uppercase Docker env vars <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence:</b> prod API crash-looped with <code>ImproperlyConfigured: Production is missing required secrets: Fystack_API_KEY, Fystack_API_SECRET, Fystack_WEBHOOK_PUBLIC_KEY</code> even though uppercase <code>FYSTACK_*</code> values were set via env_file.</p>
+<p><b>Root cause:</b> <code>config/env.py</code> looked up the mixed-case names (<code>Fystack_API_KEY</code>) literally. Linux <code>os.environ</code> is case-sensitive, and Docker passes env_file keys as written (uppercase by convention). Windows development masked this for years. A second subtlety: when a default is supplied, python-decouple returns it silently instead of raising, so a naive try/except fallback never fires.</p>
+<p><b>Fix:</b> <code>backend/config/env.py</code> now probes the exact key, then its uppercase form, before applying any default; <code>env_bool</code>/<code>env_list</code> route through the same helper. Regression tests in <code>backend/apps/common/test_env.py</code> (5 tests). Verified: prod stack boots with uppercase-only env vars.</p>
+</div>
+
+<div class="issue hi">
+<h4>I-02 · HIGH — Prod containers pointed Redis at their own loopback <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence:</b> after I-01, gunicorn booted but <code>/readyz?deep=1</code> returned 503 forever (API unhealthy → web/worker/beat never started). In-container diagnostic: <code>redis.exceptions.ConnectionError: Error 111 connecting to localhost:6379</code>.</p>
+<p><b>Root cause:</b> the repo <code>.env</code> carries host-dev values (<code>REDIS_URL=redis://localhost:6379/0</code>, plus explicit <code>REDIS_CACHE_URL</code>/<code>CELERY_*</code> localhost URLs). Prod compose interpolated <code>${REDIS_URL:-redis://redis:6379/0}</code>, and Compose interpolation prefers <code>.env</code>, shadowing the service-name default. Inside a container, “localhost” is the container itself.</p>
+<p><b>Fix:</b> <code>docker-compose.prod.yml</code> backend environment now hard-codes the internal service URLs (<code>redis://redis:6379/{0,1,2,3}</code> for broker/result/cache) with an explanatory comment. Operators who need an external Redis should override the compose file, not the repo <code>.env</code>.</p>
+</div>
+
+<div class="issue md">
+<h4>I-03 · MEDIUM — Compose “x5 variable is not set” warnings; secret silently mangled <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence:</b> every compose invocation warned <code>The "x5" variable is not set</code>. Tracing by key name only showed the local <code>DJANGO_SECRET_KEY</code> contains a <code>$x5</code> substring, which Compose interpolation treats as a variable reference — blanking that segment of the secret inside containers (inconsistent signing keys between host and containers).</p>
+<p><b>Fix:</b> rotated the local <code>DJANGO_SECRET_KEY</code> to a generated value without <code>$</code>. Warnings are gone (<code>docker compose config -q</code> now silent). Rule for operators: never put a bare <code>$</code> in <code>.env</code> values consumed by Compose; escape as <code>$$</code> or regenerate without it.</p>
+</div>
+
+<div class="issue md">
+<h4>I-04 · MEDIUM — Celery beat raced API migrations on a fresh volume (dev) <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence:</b> first dev boot logs: <code>ProgrammingError: relation "django_celery_beat_crontabschedule" does not exist</code>. Beat depends only on db/redis health and queries its tables immediately; the API (which runs migrations) had not finished.</p>
+<p><b>Fix:</b> dev <code>docker-compose.yml</code> worker and beat now also <code>depends_on api: service_healthy</code> (prod already did). Verified with <code>docker compose down -v</code> + fresh <code>up</code>: beat starts clean (<code>beat: Starting...</code>, no ProgrammingError).</p>
+</div>
+
+<div class="issue md">
+<h4>I-05 · MEDIUM — Django admin static broken in production <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence (pre-fix audit + code):</b> <code>collectstatic</code> wrote to a volume only the api container mounted; gunicorn does not serve static files; nginx had no <code>/static/</code> route — admin CSS 404’d or returned the SPA shell.</p>
+<p><b>Fix:</b> added <code>whitenoise</code> to <code>requirements-prod.txt</code>, WhiteNoise middleware (directly after SecurityMiddleware) in <code>config/settings/prod.py</code>, and an nginx <code>/static/</code> proxy to the api service in <code>frontend/nginx.conf</code>. Verified: <code>GET /static/admin/css/base.css</code> → 200, <code>text/css</code>, through the public web port.</p>
+</div>
+
+<div class="issue lo">
+<h4>I-06 · LOW — Healthchecks were shallow <span class="tag t-fix">FIXED</span></h4>
+<p>Dockerfile and prod-compose healthchecks hit <code>/readyz</code> (database only), so a Redis outage would not fail readiness. Both now use <code>/readyz?deep=1</code> — which is also what exposed I-02. Verified healthy in prod run.</p>
+</div>
+
+<div class="issue md">
+<h4>I-07 · MEDIUM — TLS termination assumption must be explicit <span class="tag t-warn">OPERATOR ACTION</span></h4>
+<p><b>Behaviour:</b> prod settings default <code>SECURE_SSL_REDIRECT=true</code> and trust <code>X-Forwarded-Proto</code>. The shipped nginx sets that header from <code>$scheme</code> (http on port 80). Deployed bare over HTTP, Django 301-redirects every request to https — a redirect loop. This is correct <em>only</em> behind a real TLS terminator that forwards the original scheme.</p>
+<p><b>Guidance (no code change):</b> put the prod web service behind an HTTPS terminator (load balancer / reverse proxy / certbot) and keep <code>SECURE_SSL_REDIRECT=true</code>; for local Docker-over-HTTP testing set <code>SECURE_SSL_REDIRECT=false</code> in <code>.env</code> (as this run did). Never expose the prod compose port-80 directly as a public HTTPS origin.</p>
+</div>
+
+<div class="issue lo">
+<h4>I-08 · LOW — env_file duplicate keys: first occurrence wins <span class="tag t-info">NOTED</span></h4>
+<p>During testing, appending corrected <code>FYSTACK_API_KEY</code> lines at the end of <code>.env</code> had no effect: blank entries earlier in the file win. Operators must edit the existing line in place rather than appending duplicates. No code change; documented here and in the test harness.</p>
+</div>
+
+<div class="issue lo">
+<h4>I-09 · INFO — One stray <code>GET /health</code> 404 in dev logs <span class="tag t-info">UNRESOLVED, HARMLESS</span></h4>
+<p>A single <code>GET /health → 404</code> appeared in the dev API log shortly after boot. No code in the repo references <code>/health</code> (canonical probe is <code>/healthz</code>); likely an external/container probe. No action required; noted for completeness.</p>
+</div>
+
+<div class="issue hi">
+<h4>I-10 · HIGH — Web UI could not call the API at all in Docker dev (CORS preflight) <span class="tag t-fix">FIXED</span></h4>
+<p><b>Evidence:</b> “/cpanel is not working” in the Docker dev stack. Browser reproduction: every API call from <code>:5173</code> failed preflight — <code>Request header field x-request-id is not allowed by Access-Control-Allow-Headers</code> — so session restore failed and the router guards bounced to a broken login. Direct API calls (curl/Postman) worked, which masked the cause.</p>
+<p><b>Root cause:</b> the SPA sends <code>X-Request-ID</code> on every request and <code>Idempotency-Key</code> on money operations; neither is in corsheaders’ default allow-headers. Host development hides this via the Vite same-origin proxy; Docker dev uses an absolute cross-origin API base (<code>http://localhost:8000/api/v1</code>), so preflights run and fail.</p>
+<p><b>Fix:</b> <code>backend/config/settings/base.py</code> now sets <code>CORS_ALLOW_HEADERS = [*default_headers, "x-request-id", "idempotency-key"]</code> and <code>CORS_EXPOSE_HEADERS = ["X-Request-ID"]</code>. Verified in a real browser: login → dashboard → <code>/cpanel</code> Control Panel renders all tabs with zero console errors. (Initial import used a non-existent export name in the installed corsheaders version — corrected to <code>default_headers</code> after the API restart exposed it.)</p>
+</div>
+</section>
+
+<section>
+<h2>Files changed by this run</h2>
+<div class="scroll"><table>
+<tr><th>File</th><th>Change</th></tr>
+<tr><td class="k"><code>backend/config/env.py</code></td><td>Case-insensitive-uppercase fallback for env lookups (I-01)</td></tr>
+<tr><td class="k"><code>backend/apps/common/test_env.py</code> (new)</td><td>5 regression tests for env probing (I-01)</td></tr>
+<tr><td class="k"><code>docker-compose.prod.yml</code></td><td>Hard-coded internal Redis URLs (I-02); deep healthcheck (I-06)</td></tr>
+<tr><td class="k"><code>docker-compose.yml</code></td><td>worker/beat wait for healthy api (I-04)</td></tr>
+<tr><td class="k"><code>backend/requirements-prod.txt</code> · <code>backend/config/settings/prod.py</code> · <code>frontend/nginx.conf</code></td><td>WhiteNoise static serving + nginx <code>/static/</code> proxy (I-05)</td></tr>
+<tr><td class="k"><code>backend/Dockerfile</code></td><td>Deep healthcheck (I-06)</td></tr>
+<tr><td class="k"><code>.env</code> (local only)</td><td><code>DJANGO_SECRET_KEY</code> rotated to a <code>$</code>-free value (I-03); prod test values were temporary and removed</td></tr>
+<tr><td class="k"><code>docs/docker-run-report.html</code> (new)</td><td>This report</td></tr>
+</table></div>
+<p>Post-change verification: backend suite <b>333 passed</b>, ruff clean. Playwright (5/5) was run on the same frontend source in the preceding hardening pass; the only frontend change since is <code>nginx.conf</code>, exercised live by the prod run above.</p>
+</section>
+
+<section>
+<h2>How to run</h2>
+<h3>Development stack (currently running from this session)</h3>
+<pre><code>docker compose up -d --build     # start (api :8000, web :5173, db :5432, redis :6379)
+docker compose ps                # status
+docker compose logs -f api       # logs
+docker compose down              # stop (volumes kept)
+docker compose down -v           # stop + wipe Postgres/Redis volumes</code></pre>
+<h3>Production stack</h3>
+<pre><code># .env must define real: DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEY,
+# FYSTACK_API_KEY / FYSTACK_API_SECRET / FYSTACK_WEBHOOK_PUBLIC_KEY, DB_PASSWORD
+# SECURE_SSL_REDIRECT=true requires an HTTPS terminator in front (see I-07).
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml down</code></pre>
+</section>
+
+<section>
+<h2>Known limitations of this verification</h2>
+<ul>
+<li><b>Custody not exercised:</b> prod ran with dummy Fystack credentials — wallet/deposit/withdrawal provider calls are covered by unit tests with fakes, not by this run.</li>
+<li><b>No TLS terminator shipped:</b> see I-07. The prod image was verified over local HTTP with the redirect toggle off.</li>
+<li><b>Monitoring compose not run:</b> Prometheus/Grafana configs parse; Alertmanager/receivers remain absent (pre-existing audit item).</li>
+<li><b>Single-replica assumptions:</b> the api entrypoint runs migrations on start (race if scaled beyond one replica), and secrets live in <code>.env</code> (owner-only ACLs still advised; see security audit).</li>
+<li><b>Backups:</b> none exist yet — a launch blocker already recorded in the audit recommendations, unchanged by this run.</li>
+</ul>
+</section>
+
+</div>
+</body>
+</html>

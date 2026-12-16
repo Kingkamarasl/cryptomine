@@ -1,0 +1,36 @@
+# Alertmanager routing.
+#
+# The route below is the wiring; the receiver is the integration point. A
+# webhook is used as the default because it needs no vendor account, but a
+# placeholder URL delivers nothing until you point it at a real endpoint (a
+# small relay, Slack/PagerDuty bridge, or ops tooling). Firing alerts are
+# always visible in the Alertmanager UI at :9093 even with no receiver.
+#
+# Slack example:
+#   receivers:
+#     - name: default
+#       slack_configs:
+#         - api_url: "https://hooks.slack.com/services/..."
+#           channel: "#cryptomine-alerts"
+#
+# Email example (SMTP credentials from your mail provider):
+#   receivers:
+#     - name: default
+#       email_configs:
+#         - to: "ops@example.com"
+#           from: "alerts@example.com"
+#           smarthost: "smtp.example.com:587"
+#           auth_username: "alerts@example.com"
+#           auth_password: "app-password"
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: "http://alert-webhook.invalid/alerts"
+        send_resolved: true

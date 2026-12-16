@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-labelledby="title desc">
+  <title id="title">ASIC miner illustration</title>
+  <desc id="desc">Stylised ASIC mining appliance with hashboards and cooling fans.</desc>
+  <rect width="320" height="180" fill="#0b1220"/>
+  <rect x="72" y="36" width="176" height="108" rx="12" fill="#132033" stroke="#34d399" stroke-width="2"/>
+  <rect x="88" y="52" width="144" height="76" rx="6" fill="#1c2c44"/>
+  <g fill="#34d399" opacity="0.9">
+    <rect x="98" y="62" width="16" height="10" rx="2"/><rect x="120" y="62" width="16" height="10" rx="2"/><rect x="142" y="62" width="16" height="10" rx="2"/><rect x="164" y="62" width="16" height="10" rx="2"/><rect x="186" y="62" width="16" height="10" rx="2"/><rect x="208" y="62" width="16" height="10" rx="2"/>
+    <rect x="98" y="78" width="16" height="10" rx="2"/><rect x="120" y="78" width="16" height="10" rx="2"/><rect x="142" y="78" width="16" height="10" rx="2"/><rect x="164" y="78" width="16" height="10" rx="2"/><rect x="186" y="78" width="16" height="10" rx="2"/><rect x="208" y="78" width="16" height="10" rx="2"/>
+    <rect x="98" y="94" width="16" height="10" rx="2"/><rect x="120" y="94" width="16" height="10" rx="2"/><rect x="142" y="94" width="16" height="10" rx="2"/><rect x="164" y="94" width="16" height="10" rx="2"/><rect x="186" y="94" width="16" height="10" rx="2"/><rect x="208" y="94" width="16" height="10" rx="2"/>
+  </g>
+  <g fill="none" stroke="#93c5fd" stroke-width="2">
+    <circle cx="252" cy="62" r="14"/><circle cx="252" cy="118" r="14"/>
+  </g>
+  <g fill="#93c5fd"><circle cx="252" cy="62" r="4"/><circle cx="252" cy="118" r="4"/></g>
+  <text x="160" y="166" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">ASIC · single-algorithm silicon</text>
+</svg>

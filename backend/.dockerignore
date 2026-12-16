@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+db.sqlite3
+media/
+test-media/
+staticfiles/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore

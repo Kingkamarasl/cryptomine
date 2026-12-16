@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Miner detail — CryptoMine</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  .statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  @media(max-width:900px){.statgrid{grid-template-columns:repeat(2,1fr)}}
+  .stat b{font-size:1.35rem;display:block}
+  .timeline{list-style:none;margin:0;padding:0}
+  .timeline li{border-left:2px solid var(--line);padding:2px 0 14px 16px;position:relative;margin-left:8px}
+  .timeline li::before{content:'';position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--accent2)}
+  .timeline li.crit::before{background:var(--red)} .timeline li.warn::before{background:var(--yellow)} .timeline li.ok::before{background:var(--green)}
+</style>
+</head>
+<body>
+<script type="module" src="/js/miner.js"></script>
+</body>
+</html>

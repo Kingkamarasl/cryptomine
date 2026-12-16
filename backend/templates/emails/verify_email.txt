@@ -1,0 +1,16 @@
+Confirm your email address
+
+Hi{% if user.first_name %} {{ user.first_name }}{% endif %},
+
+Confirm your email address to activate your account:
+
+{{ link }}
+
+This link expires in {{ ttl_minutes }} minutes and can only be used once.
+
+If you did not create an account, you can ignore this email - nothing will be
+set up and we will not contact you again.
+
+Note that confirming your email does not require you to deposit anything or
+provide identity documents. You can browse the platform first and verify further
+only when you want to withdraw.
