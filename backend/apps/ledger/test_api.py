@@ -179,3 +179,74 @@ class StatementTests(APITestCase):
         self.assertEqual(row["entry_type"], "deposit")
         self.assertEqual(row["status"], "posted")
         self.assertEqual(row["asset"]["symbol"], "BTC")
+
+
+class StatementCsvTests(APITestCase):
+    """The downloadable statement must agree with the JSON ledger: same rows,
+    customer-facing signed deltas, and a running balance that is correct even
+    when date filters clip which rows are emitted."""
+
+    url = "/api/v1/ledger/statement.csv"
+
+    def setUp(self):
+        self.user = _make_client_user()
+        self.btc = Asset.objects.get(slug="bitcoin-btc")
+        self.client.force_authenticate(user=self.user)
+
+    def _rows(self, response):
+        import csv
+        from io import StringIO
+
+        return list(csv.reader(StringIO(response.content.decode("utf-8"))))
+
+    def test_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_headers_and_signed_amounts(self):
+        _post_entry(self.user, self.btc, Decimal("0.25"), key="csv-1")
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("text/csv", response["Content-Type"])
+        self.assertIn("attachment", response["Content-Disposition"])
+        rows = self._rows(response)
+        self.assertEqual(
+            rows[0],
+            ["posted_at_utc", "type", "description", "asset", "amount", "running_balance", "eur_value", "entry_id"],
+        )
+        # A deposit credits the customer's liability account: positive delta.
+        self.assertEqual(rows[1][3], "BTC")
+        self.assertEqual(rows[1][4], "0.25")
+        self.assertEqual(rows[1][5], "0.25")
+
+    def test_running_balance_accumulates_oldest_first(self):
+        _post_entry(self.user, self.btc, Decimal("0.1"), key="csv-a")
+        _post_entry(self.user, self.btc, Decimal("0.2"), key="csv-b")
+        rows = self._rows(self.client.get(self.url))[1:]
+        self.assertEqual([r[4] for r in rows], ["0.1", "0.2"])
+        self.assertEqual([r[5] for r in rows], ["0.1", "0.3"])
+
+    def test_date_filter_clips_rows_but_keeps_running_balance_correct(self):
+        from datetime import timedelta
+
+        from django.utils import timezone as dj_timezone
+
+        first = _post_entry(self.user, self.btc, Decimal("0.4"), key="csv-old")
+        second = _post_entry(self.user, self.btc, Decimal("0.6"), key="csv-new")
+        # Post the first entry well in the past so the window excludes it.
+        JournalEntry.objects.filter(pk=first.pk).update(posted_at=dj_timezone.now() - timedelta(days=10))
+        window_start = (second.posted_at or dj_timezone.now()).date().isoformat()
+        rows = self._rows(self.client.get(self.url, {"date_from": window_start}))[1:]
+        # Only the newest entry falls inside the window...
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][4], "0.6")
+        # ...but its running balance still includes the clipped history.
+        self.assertEqual(Decimal(rows[0][5]), Decimal("1.0"))
+
+    def test_customer_only_sees_own_lines(self):
+        other = _make_client_user("other-csv@example.com")
+        _post_entry(self.user, self.btc, Decimal("1"), key="csv-owner")
+        _post_entry(other, self.btc, Decimal("9"), key="csv-other")
+        rows = self._rows(self.client.get(self.url))[1:]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][4], "1")

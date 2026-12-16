@@ -220,3 +220,10 @@ export const IconPause = (p: IconProps) => (
     <rect x="13" y="4" width="2" height="16" />
   </Icon>
 )
+
+export const IconDownload = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 4v10m0 0l-4-4m4 4l4-4" />
+    <path d="M5 19h14" />
+  </Icon>
+)
