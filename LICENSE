@@ -1,0 +1,40 @@
+Copyright (c) 2026 Shiaka Mustapha
+
+All rights reserved.
+
+Redistribution and use of this software in source and binary forms, with or
+without modification, are NOT permitted without the prior written permission
+of the copyright holder, except as expressly provided below.
+
+1. Evaluation and review.
+   You may download, install and run this software for the sole purposes of
+   evaluating it, reviewing its security, or developing pull requests against
+   the official repository, provided that:
+     a. you do not remove or alter any copyright, license or disclaimer notices;
+     b. you do not operate it as a commercial service; and
+     c. any derivative work you contribute upstream remains subject to these
+        terms.
+
+2. No commercial use.
+   Operating this software, in whole or in part, as a hosted service, mining
+   pool, marketplace, or any product or feature offered to third parties for
+   consideration requires a separate written commercial license from the
+   copyright holder.
+
+3. Disclaimer of warranty.
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+   WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+   OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+4. Regulatory notice.
+   This software interacts with cryptocurrency custody, deposit and withdrawal
+   systems. Nothing in this license constitutes financial, tax or legal advice,
+   and use of the software must comply with all applicable laws in the
+   jurisdiction where it is operated.
+
+For licensing inquiries, open an issue in the project repository or contact
+the copyright holder directly.
