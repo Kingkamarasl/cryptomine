@@ -54,8 +54,6 @@ from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookE
 from .permissions import IsComplianceReviewer, IsStaff
 from .serializers import (
     AnnouncementSerializer,
-    LandingContentSerializer,
-    UserBulkStatusSerializer,
     CpanelFleetOperationsResponseSerializer,
     CpanelLegacyAllocationReconcileSerializer,
     CpanelLegacyAllocationResponseSerializer,
@@ -69,10 +67,12 @@ from .serializers import (
     CpanelRigSerializer,
     EmailTestSerializer,
     KycDecisionSerializer,
+    LandingContentSerializer,
     MinerAdminUpdateSerializer,
     MinerProvisionSerializer,
     SettingUpdateSerializer,
     SmsTestSerializer,
+    UserBulkStatusSerializer,
     UserStatusUpdateSerializer,
     WithdrawalDecisionSerializer,
 )
