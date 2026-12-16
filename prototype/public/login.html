@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in — CryptoMine</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  body { display:grid; place-items:center; min-height:100vh;
+    background: radial-gradient(900px 500px at 20% -10%, rgba(247,147,26,.14), transparent),
+                radial-gradient(700px 500px at 110% 110%, rgba(79,140,255,.14), transparent), var(--bg);}
+  .login { width:min(430px, 94vw); }
+  .login .card { padding: 30px 32px; }
+  .logo-big { display:flex; gap:12px; align-items:center; font-size:1.5rem; font-weight:800; margin-bottom:6px;}
+  .logo-big span { width:42px;height:42px;border-radius:11px;background:radial-gradient(circle at 30% 30%,#ffb863,#f7931a);display:grid;place-items:center;color:#120b02;font-weight:900;font-size:1.4rem;}
+  .quick { display:flex; flex-direction:column; gap:8px; margin-top:14px;}
+</style>
+</head>
+<body>
+<div class="login">
+  <div class="card">
+    <div class="logo-big"><span>₿</span> CryptoMine</div>
+    <p class="muted small" style="margin-top:0">Hosted hashrate marketplace — real hardware, real telemetry.</p>
+    <form id="f" style="display:flex;flex-direction:column;gap:10px;margin-top:18px">
+      <label class="small muted">Email address</label>
+      <input id="email" type="email" required placeholder="you@example.com" autocomplete="username">
+      <button type="submit">Sign in</button>
+    </form>
+    <hr class="sep">
+    <div class="small muted">Demo accounts (click to sign in):</div>
+    <div class="quick">
+      <button class="ghost" data-e="demo@cryptomine.io">Customer — demo@cryptomine.io</button>
+      <button class="ghost" data-e="admin@cryptomine.io">Administrator — admin@cryptomine.io → /cpanel</button>
+    </div>
+  </div>
+</div>
+<script type="module">
+import { api, toast } from '/js/common.js';
+async function signIn(email) {
+  try {
+    const r = await api('/auth/login', { method: 'POST', body: { email } });
+    location.href = r.user.role === 'admin' ? '/cpanel.html' : '/dashboard.html';
+  } catch (e) { toast(e.message, true); }
+}
+document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); signIn(document.getElementById('email').value); });
+document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', () => signIn(b.dataset.e)));
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "cryptomine",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CryptoMine — hosted hashrate marketplace platform (customer dashboard, hardware-backed marketplace, /cpanel administration, miner detail telemetry, wallet & earnings)",
+  "scripts": {
+    "seed": "node server/seed.js",
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "express": "^4.21.2"
+  }
+}

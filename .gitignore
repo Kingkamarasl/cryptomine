@@ -70,4 +70,9 @@ docker-compose.override.yml
 infra/volumes/
 postgres-data/
 redis-data/
+
+# SQLite data (prototype + local runs)
 data/
+*.db
+*.db-wal
+*.db-shm
