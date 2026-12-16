@@ -15,7 +15,7 @@
  * effective control against a stolen session draining a balance.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { IconAlert, IconCopy, IconDownload, IconShield, IconWallet } from '../components/icons'
@@ -241,7 +241,8 @@ export function WalletPage() {
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
                   {withdrawals.map((row) => (
-                    <tr key={row.id}>
+                    <Fragment key={row.id}>
+                    <tr>
                       <td className="py-3 pr-4 align-top font-medium text-text-primary">{row.asset.symbol}</td>
                       <td className="max-w-xs truncate py-3 pr-4 align-top font-mono text-xs text-text-secondary">
                         {shortenAddress(row.destination_address)}
@@ -265,11 +266,12 @@ export function WalletPage() {
                         {timeAgo(row.requested_at)}
                       </td>
                     </tr>
-                    <tr key={`${row.id}-pipeline`} className="border-b border-border-subtle last:border-0">
+                    <tr className="border-b border-border-subtle last:border-0">
                       <td colSpan={6} className="pb-3 pl-1">
                         <WithdrawalPipeline row={row} />
                       </td>
                     </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
