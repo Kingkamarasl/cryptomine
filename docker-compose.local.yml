@@ -1,0 +1,22 @@
+# Local production-parity override.
+#
+# Run together with the base dev compose file:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+#
+# This overlays the production startup pipeline (migrate -> collectstatic ->
+# gunicorn) on top of the local stack, but WITHOUT `python manage.py
+# check_production`, which refuses to boot a custody platform unless every
+# production secret/domain is configured — too strict for local iteration.
+#
+# The api service keeps everything from docker-compose.yml (source bind mount,
+# env_file, depends_on, healthcheck); only the command and CPU limit change.
+services:
+  api:
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py collectstatic --noinput &&
+             exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers $${WEB_CONCURRENCY:-2} --timeout $${WEB_TIMEOUT:-60}"
