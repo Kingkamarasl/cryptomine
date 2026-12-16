@@ -661,3 +661,37 @@ class CpanelPhysicalAllocationLedgerItemSerializer(serializers.Serializer):
     released_at = serializers.DateTimeField(allow_null=True)
     release_reason = serializers.CharField(allow_blank=True)
     created_at = serializers.DateTimeField()
+
+
+class CpanelFleetOperationsRigSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    serial_number = serializers.CharField()
+    status = serializers.CharField()
+    algorithm = serializers.CharField()
+    measured_hashrate_ths = serializers.CharField()
+    telemetry_source = serializers.CharField(allow_blank=True)
+    telemetry_recorded_at = serializers.DateTimeField(allow_null=True)
+    real_telemetry_fresh = serializers.BooleanField()
+    collector_status = serializers.CharField()
+    collector_at = serializers.DateTimeField(allow_null=True)
+    collector_error = serializers.CharField(allow_blank=True)
+    active_maintenance = serializers.BooleanField()
+
+
+class CpanelFleetOperationsFacilitySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    code = serializers.CharField()
+    name = serializers.CharField()
+    country = serializers.CharField()
+    status = serializers.CharField()
+    counts = serializers.DictField(child=serializers.IntegerField())
+    active_maintenance_windows = serializers.IntegerField()
+    rigs = CpanelFleetOperationsRigSerializer(many=True)
+
+
+class CpanelFleetOperationsResponseSerializer(serializers.Serializer):
+    generated_at = serializers.DateTimeField()
+    telemetry_freshness_minutes = serializers.IntegerField()
+    totals = serializers.DictField(child=serializers.IntegerField())
+    facilities = CpanelFleetOperationsFacilitySerializer(many=True)

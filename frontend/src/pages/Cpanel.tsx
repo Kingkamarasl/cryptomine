@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, CardHeader, SectionHeading } from '../compo
 import { MinersAdmin } from '../components/cpanel/MinersAdmin'
 import { LegacyAllocationReconciliation } from '../components/cpanel/LegacyAllocationReconciliation'
 import { PhysicalAllocationLedger } from '../components/cpanel/PhysicalAllocationLedger'
+import { FleetOperationsHealth } from '../components/cpanel/FleetOperationsHealth'
 import { RigAdmin } from '../components/cpanel/RigAdmin'
 import { TypedSettingEditor } from '../components/cpanel/PlatformSettingEditor'
 import { ProviderSettingsPanel } from '../components/cpanel/ProviderSettingsPanel'
@@ -28,9 +29,9 @@ import { accrualApi, type AccrualEpoch, type ShortfallEvent } from '../lib/accru
 import { authApi } from '../lib/endpoints'
 import { useAuthStore } from '../stores/auth'
 
-type Tab = 'overview' | 'users' | 'miners' | 'rigs' | 'allocation-reconciliation' | 'allocation-ledger' | 'withdrawals' | 'kyc' | 'accrual' | 'security' | 'settings' | 'announcements' | 'audit' | 'config'
+type Tab = 'overview' | 'users' | 'miners' | 'rigs' | 'fleet-operations' | 'allocation-reconciliation' | 'allocation-ledger' | 'withdrawals' | 'kyc' | 'accrual' | 'security' | 'settings' | 'announcements' | 'audit' | 'config'
 
-const TAB_IDS: Tab[] = ['overview', 'users', 'miners', 'rigs', 'allocation-reconciliation', 'allocation-ledger', 'withdrawals', 'kyc', 'accrual', 'security', 'settings', 'announcements', 'audit', 'config']
+const TAB_IDS: Tab[] = ['overview', 'users', 'miners', 'rigs', 'fleet-operations', 'allocation-reconciliation', 'allocation-ledger', 'withdrawals', 'kyc', 'accrual', 'security', 'settings', 'announcements', 'audit', 'config']
 const PAGE_SIZE = 25
 
 interface ConfirmReasonRequest {
@@ -674,6 +675,7 @@ export function CpanelPage() {
     { id: 'users', label: 'Users' },
     { id: 'miners', label: 'Miners' },
     { id: 'rigs', label: 'Rigs' },
+    { id: 'fleet-operations', label: 'Fleet health' },
     { id: 'allocation-reconciliation', label: 'Legacy allocations' },
     { id: 'allocation-ledger', label: 'Allocation ledger' },
     { id: 'withdrawals', label: 'Withdrawals' },
@@ -1152,6 +1154,8 @@ export function CpanelPage() {
         {tab === 'rigs' && rigsTabLoaded ? (
           <RigAdmin />
         ) : null}
+
+        {tab === 'fleet-operations' ? <FleetOperationsHealth /> : null}
 
         {tab === 'allocation-reconciliation' ? <LegacyAllocationReconciliation /> : null}
 

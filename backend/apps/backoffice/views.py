@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -29,7 +29,7 @@ from apps.common.mailer import effective_email_backend, effective_from_email
 from apps.common.mailer import send_mail as send_panel_mail
 from apps.common.middleware import client_ip
 from apps.common.platform_settings import invalidate_platform_setting
-from apps.fleet.models import Facility, FacilityStatus, MiningRig, RigStatus, RigTelemetry
+from apps.fleet.models import Facility, FacilityStatus, MaintenanceWindow, MiningRig, RigStatus, RigTelemetry
 from apps.kyc import services as kyc_services
 from apps.kyc.models import VerificationCase
 from apps.miners.allocations import (
@@ -53,6 +53,7 @@ from apps.wallets.models import CustodyApiCall, Deposit, DepositStatus, WebhookE
 from .permissions import IsComplianceReviewer, IsStaff
 from .serializers import (
     AnnouncementSerializer,
+    CpanelFleetOperationsResponseSerializer,
     CpanelLegacyAllocationReconcileSerializer,
     CpanelLegacyAllocationResponseSerializer,
     CpanelLegacyAllocationResultSerializer,
@@ -1186,6 +1187,129 @@ def _record_rig_miner_events(rig, *, description, data, actor):
     ]
     if events:
         MinerEvent.objects.bulk_create(events)
+
+
+class CpanelFleetOperationsView(CpanelAPIView):
+    """Read-only operational health summary, grouped by physical facility."""
+
+    permission_classes = (IsStaff,)
+
+    @extend_schema(
+        summary="Get physical fleet operations health",
+        description=(
+            "Summarizes rig status, real telemetry freshness, collector errors and "
+            "active maintenance. Simulator samples are never counted as real telemetry."
+        ),
+        responses={200: CpanelFleetOperationsResponseSerializer},
+    )
+    def get(self, request):
+        now = timezone.now()
+        freshness_cutoff = now - timedelta(minutes=15)
+        facilities = Facility.objects.prefetch_related(
+            Prefetch(
+                "rigs__telemetry",
+                queryset=RigTelemetry.objects.order_by("-recorded_at")[:1],
+                to_attr="latest_health_telemetry",
+            ),
+            Prefetch(
+                "rigs__maintenance_windows",
+                queryset=MaintenanceWindow.objects.filter(started_at__lte=now, ended_at__isnull=True),
+                to_attr="active_health_maintenance",
+            ),
+            Prefetch(
+                "maintenance_windows",
+                queryset=MaintenanceWindow.objects.filter(started_at__lte=now, ended_at__isnull=True),
+                to_attr="active_health_maintenance",
+            ),
+        ).order_by("code")
+        facility_rows = []
+        totals = {
+            "facilities": facilities.count(),
+            "rigs": 0,
+            "online": 0,
+            "degraded": 0,
+            "offline": 0,
+            "maintenance": 0,
+            "retired": 0,
+            "real_telemetry_fresh": 0,
+            "simulator_latest": 0,
+            "telemetry_stale_or_missing": 0,
+            "collector_errors": 0,
+            "active_maintenance_windows": 0,
+        }
+
+        for facility in facilities:
+            rigs = list(facility.rigs.all())
+            counts = {
+                "total": len(rigs),
+                "online": 0,
+                "degraded": 0,
+                "offline": 0,
+                "maintenance": 0,
+                "retired": 0,
+                "real_telemetry_fresh": 0,
+                "simulator_latest": 0,
+                "telemetry_stale_or_missing": 0,
+                "collector_errors": 0,
+            }
+            rig_rows = []
+            for rig in rigs:
+                status_key = rig.status if rig.status in counts else "offline"
+                counts[status_key] += 1
+                latest = next(iter(rig.latest_health_telemetry), None)
+                real_fresh = bool(
+                    latest
+                    and latest.source in ("rig_agent", "rig_http")
+                    and freshness_cutoff <= latest.recorded_at <= now
+                    and latest.is_mining
+                    and latest.hashrate_ths > 0
+                )
+                if real_fresh:
+                    counts["real_telemetry_fresh"] += 1
+                elif latest and latest.source == "simulator":
+                    counts["simulator_latest"] += 1
+                else:
+                    counts["telemetry_stale_or_missing"] += 1
+                collector_error = rig.last_collector_status == "error"
+                if collector_error:
+                    counts["collector_errors"] += 1
+                rig_rows.append({
+                    "id": str(rig.pk),
+                    "name": rig.name,
+                    "serial_number": rig.serial_number,
+                    "status": rig.status,
+                    "algorithm": rig.algorithm,
+                    "measured_hashrate_ths": str(rig.measured_hashrate_ths),
+                    "telemetry_source": latest.source if latest else "",
+                    "telemetry_recorded_at": latest.recorded_at.isoformat() if latest else None,
+                    "real_telemetry_fresh": real_fresh,
+                    "collector_status": rig.last_collector_status or "unknown",
+                    "collector_at": rig.last_collector_at.isoformat() if rig.last_collector_at else None,
+                    "collector_error": rig.last_collector_error if collector_error else "",
+                    "active_maintenance": bool(rig.active_health_maintenance),
+                })
+
+            active_windows = facility.active_health_maintenance
+            facility_rows.append({
+                "id": str(facility.pk),
+                "code": facility.code,
+                "name": facility.name,
+                "country": facility.country,
+                "status": facility.status,
+                "counts": counts,
+                "active_maintenance_windows": len(active_windows),
+                "rigs": rig_rows,
+            })
+            for key, value in counts.items():
+                totals["rigs" if key == "total" else key] += value
+            totals["active_maintenance_windows"] += len(active_windows)
+
+        return Response({
+            "generated_at": now.isoformat(),
+            "telemetry_freshness_minutes": 15,
+            "totals": totals,
+            "facilities": facility_rows,
+        })
 
 
 class CpanelRigsView(CpanelAPIView):
