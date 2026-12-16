@@ -70,3 +70,4 @@ docker-compose.override.yml
 infra/volumes/
 postgres-data/
 redis-data/
+data/
