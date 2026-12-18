@@ -4,6 +4,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+
+from apps.dashboard.admin import dashboard_site
 from django.core.cache import caches
 from django.db import connections
 from django.http import HttpResponse, JsonResponse
@@ -154,7 +156,9 @@ urlpatterns = [
     path("healthz", healthz),
     path("readyz", readyz),
     path("metrics", metrics),
-    path("django-admin/", admin.site.urls),
+    path("django-admin/", dashboard_site.urls),
+    # Users dashboard (stand‑alone page)
+    path("users/", include("apps.dashboard.urls")),
     path("api/v1/", include("apps.common.urls")),
     path("api/v1/auth/", include("apps.accounts.urls")),
     path("api/v1/kyc/", include("apps.kyc.urls")),

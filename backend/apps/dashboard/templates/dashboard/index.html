@@ -1,0 +1,71 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8" />
+    <title>{% block title %}CryptoMine Dashboard{% endblock %}</title>
+
+    {% block head %}{% endblock %}
+</head>
+<body class="h-full flex flex-col">
+
+{% include "dashboard/includes/admin_topbar.html" %}
+
+<main class="flex-1 overflow-y-auto p-4">
+
+    <!-- ==== Dashboard Grid ==== -->
+    <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+        <!-- Miner Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">Miners</h3>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{% with total=metrics.total_miners active=metrics.active_miners %}{{ active }}/{{ total }}{% endwith %}</p>
+            <p class="text-sm text-gray-400 mt-1">Active / Total</p>
+        </div>
+
+        <!-- Users Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">Users</h3>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{% with total=metrics.total_users active=metrics.active_users %}{{ active }}/{{ total }}{% endwith %}</p>
+            <p class="text-sm text-gray-400 mt-1">Active / Total</p>
+        </div>
+
+        <!-- KYC Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">KYC Cases</h3>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{{ metrics.kyc_cases_open }}</p>
+            <p class="text-sm text-gray-400 mt-1">Open</p>
+        </div>
+
+        <!-- Pending Withdrawals Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">Pending Withdrawals</h3>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{{ metrics.pending_withdrawals }}</p>
+            <p class="text-sm text-gray-400 mt-1">Awaiting approval</p>
+        </div>
+
+        <!-- Credited Deposits Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">Credited Deposits</h3>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{{ metrics.credited_deposits_unswept }}</p>
+            <p class="text-sm text-gray-400 mt-1">Un‑swept</p>
+        </div>
+
+        <!-- Failed Webhooks (24 h) Card -->
+        <div class="bg-white rounded-xl shadow p-4">
+            <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">Failed Webhooks (24 h)</h3>
+            <p class="text-3xl font-bold text-red-600 mt-1">{{ metrics.failed_webhooks_24h }}</p>
+            <p class="text-sm text-gray-400 mt-1">Last day</p>
+        </div>
+    </section>
+
+    <!-- ==== Quick links (optional) ==== -->
+    <section class="mt-6 flex flex-wrap gap-2">
+        <a href="{% url 'admin:index' %}" class="btn btn-secondary">🡒 Classic admin changelist</a>
+        <a href="{% url 'user_dashboard' %}" class="btn btn-secondary">Users dashboard</a>
+    </section>
+
+</main>
+
+{% include "dashboard/includes/footer.html" %}
+</body>
+</html>
