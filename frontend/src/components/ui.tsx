@@ -194,6 +194,11 @@ export function SandboxBanner({ onRegister }: { onRegister?: () => void }) {
   )
 }
 
+/* ------------------------------------------------------------- Table */
+export function Table({ children }: { children: ReactNode }) {
+  return <table className="w-full table-fixed border collapse">{children}</table>
+}
+
 /* ------------------------------------------------------------- StatCard */
 
 export function StatCard({

@@ -4,13 +4,7 @@ import { Link } from 'react-router-dom'
 import { StatCard, Badge } from '../components/ui'
 import { IconShield, IconBolt, IconClock, IconShield as IconShield2, IconWallet } from '../components/icons'
 
-type MetricCard = {
-  label: string
-  value: string | number
-  subtitle?: string
-  icon: React.ReactElement
-  tone?: 'success' | 'info' | 'warning' | 'neutral'
-}
+
 
 /** Simple mock data – in production these would be fetched from the Django
  *  /metrics endpoint or a dedicated API. */
@@ -36,16 +30,6 @@ export function AdminDashboardPage() {
     // placeholder – keep mock data
   }, [])
 
-  const renderCard = (m: MetricCard) => (
-    <StatCard
-      label={m.label}
-      value={typeof m.value === 'number' ? String(m.value) : m.value}
-      subtitle={m.subtitle}
-      icon={m.icon}
-      tone={m.tone ?? 'info'}
-    />
-  )
-
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold tracking-tight">
@@ -56,14 +40,12 @@ export function AdminDashboardPage() {
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: 'Miners', value: metrics.totalMiners, subtitle: 'Active / Total', icon: <IconBolt />, tone: 'info' },
-          { label: 'Users', value: metrics.totalUsers, subtitle: 'Active / Total', icon: <IconWallet />, tone: 'info' },
-          { label: 'KYC Cases', value: metrics.kycCasesOpen, subtitle: 'Open', icon: <IconShield2 />, tone: 'warning' },
-          { label: 'Pending Withdrawals', value: metrics.pendingWithdrawals, subtitle: 'Awaiting approval', icon: <IconClock />, tone: 'warning' },
-          { label: 'Credited Deposits', value: metrics.creditedDepositsUnswept, subtitle: 'Un‑swept', icon: <IconWallet />, tone: 'success' },
-          { label: 'Failed Webhooks (24 h)', value: metrics.failedWebhooks24h, subtitle: 'Last day', icon: <IconShield />, tone: 'danger' },
-        ].map(renderCard)}
+        <StatCard label="Miners" value={metrics.totalMiners} sub="Active / Total" icon={<IconBolt />} tone="info" />
+        <StatCard label="Users" value={metrics.totalUsers} sub="Active / Total" icon={<IconWallet />} tone="info" />
+        <StatCard label="KYC Cases" value={metrics.kycCasesOpen} sub="Open" icon={<IconShield2 />} tone="warning" />
+        <StatCard label="Pending Withdrawals" value={metrics.pendingWithdrawals} sub="Awaiting approval" icon={<IconClock />} tone="warning" />
+        <StatCard label="Credited Deposits" value={metrics.creditedDepositsUnswept} sub="Un‑swept" icon={<IconWallet />} tone="success" />
+        <StatCard label="Failed Webhooks (24 h)" value={metrics.failedWebhooks24h} sub="Last day" icon={<IconShield />} tone="danger" />
       </div>
 
       <section className="mt-6">
