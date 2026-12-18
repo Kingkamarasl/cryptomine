@@ -27,6 +27,7 @@ import {
 } from '../lib/cpanel'
 import { accrualApi, type AccrualEpoch, type ShortfallEvent } from '../lib/accrual'
 import { authApi } from '../lib/endpoints'
+import { IconBolt, IconClock, IconShield2, IconWallet } from '../components/icons'
 import { useAuthStore } from '../stores/auth'
 
 type Tab = 'overview' | 'users' | 'miners' | 'rigs' | 'fleet-operations' | 'allocation-reconciliation' | 'allocation-ledger' | 'withdrawals' | 'kyc' | 'accrual' | 'security' | 'settings' | 'announcements' | 'audit' | 'config'
