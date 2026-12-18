@@ -41,6 +41,8 @@ jobs:
       - name: Django system checks
         run: python manage.py check
       - name: Test suite
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.dev
         run: pytest -q
 
   frontend:
