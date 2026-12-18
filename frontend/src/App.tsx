@@ -25,6 +25,8 @@ import { NotFoundPage } from './pages/NotFound'
 import { OnboardingPage } from './pages/Onboarding'
 const PasswordResetPage = lazy(() => import('./pages/PasswordReset').then((module) => ({ default: module.PasswordResetPage })))
 const CpanelPage = lazy(() => import('./pages/Cpanel').then((module) => ({ default: module.CpanelPage })))
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboard').then((module) => ({ default: module.AdminDashboardPage })))
+const UsersPage = lazy(() => import('./pages/UsersPage').then((module) => ({ default: module.UsersPage })))
 import { RegisterPage } from './pages/Register'
 import { SkuDetailPage } from './pages/SkuDetail'
 import { VerifyPage } from './pages/Verify'
@@ -99,6 +101,8 @@ export default function App() {
             <Route path="/calculator" element={<CalculatorPage />} />
             <Route path="/verify" element={<VerifyPage />} />
             <Route path="/cpanel" element={<RequireStaff><CpanelPage /></RequireStaff>} />
+            <Route path="/admin-dashboard" element={<RequireStaff><AdminDashboardPage /></RequireStaff>} />
+            <Route path="/users" element={<RequireStaff><UsersPage /></RequireStaff>} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />
