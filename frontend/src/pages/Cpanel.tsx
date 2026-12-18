@@ -830,6 +830,38 @@ export function CpanelPage() {
 
   return (
     <div className="min-h-svh bg-surface-0 px-4 py-6 text-text-primary sm:px-6 lg:px-8">
+      {/* ── KPI bar ────────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+        <KpiTile
+          label="Miners"
+          value={42}
+          sub="Active / Total"
+          icon={<IconBolt />}
+          tone="info"
+        />
+        <KpiTile
+          label="Users"
+          value={1234}
+          sub="Active / Total"
+          icon={<IconWallet />}
+          tone="info"
+        />
+        <KpiTile
+          label="KYC Cases"
+          value={23}
+          sub="Open"
+          icon={<IconShield2 />}
+          tone="warning"
+        />
+        <KpiTile
+          label="Pending Withdrawals"
+          value={5}
+          sub="Awaiting approval"
+          icon={<IconClock />}
+          tone="warning"
+        />
+      </div>
+      {/* ────────────────────────────────────────────────────────────────── */}
       <div className="mx-auto max-w-7xl">
         <SectionHeading title="Control Panel">
           {overview?.staff ? <Badge tone="success">Staff · {overview.staff.email}</Badge> : <Badge tone="neutral">Staff</Badge>}
