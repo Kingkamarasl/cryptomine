@@ -4,8 +4,6 @@ from datetime import timedelta
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-
-from apps.dashboard.admin import dashboard_site
 from django.core.cache import caches
 from django.db import connections
 from django.http import HttpResponse, JsonResponse
@@ -13,6 +11,8 @@ from django.urls import include, path
 from django.utils import timezone
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.permissions import IsAdminUser
+
+from apps.dashboard.admin import dashboard_site
 
 VERSION = "0.1.0"
 
