@@ -1,6 +1,6 @@
 /** Users overview page for staff – lists all customers with basic details. */
 import { useEffect, useState } from 'react'
-import { Link, UseNav } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Table, Badge } from '../components/ui'
 
 type UserRow = {
@@ -24,11 +24,41 @@ const mockUsers: UserRow[] = [
 ]
 
 export function UsersPage() {
-  const [users, setUsers] = useState<UserRow[]>(mockUsers)
+  const [users] = useState<UserRow[]>(mockUsers)
 
   useEffect(() => {
     // placeholder – keep mock data; replace with fetch('/api/v1/users/') etc.
   }, [])
+
+  // Build table rows: if no users, show a single empty row; otherwise map over users.
+  const emptyRow = (
+    <tr>
+      <td className="py-6 text-center text-text-secondary" colSpan={6}>
+        No users found.
+      </td>
+    </tr>
+  )
+
+  const tableRows = users.length === 0 ? emptyRow : users.map((u) => (
+    <tr key={u.id} className="border-b border-border-subtle hover:bg-surface-2/50">
+      <td className="py-3 pr-4">{u.email}</td>
+      <td className="py-3 pr-4">{u.displayName}</td>
+      <td className="py-3 pr-4">
+        <Badge tone={
+          u.kycTier === 'Verified' ? 'success' : u.kycTier === 'Enhanced' ? 'warning' : 'neutral'
+        }>
+          {u.kycTier}
+        </Badge>
+      </td>
+      <td className="py-3 pr-4">{u.country}</td>
+      <td className="py-3 pr-4">{u.joined}</td>
+      <td className="py-3 text-right">
+        <Badge tone={u.status === 'Active' ? 'success' : 'danger'}>
+          {u.status}
+        </Badge>
+      </td>
+    </tr>
+  ))
 
   return (
     <div className="space-y-6">
@@ -51,34 +81,7 @@ export function UsersPage() {
           </tr>
         </thead>
         <tbody>
-          {users.length === 0 ? (
-            <tr>
-              <td className="py-6 text-center text-text-secondary" colSpan={6}>
-                No users found.
-              </td>
-            </tr>
-          ) : (
-            users.map((u) => (
-              <tr key={u.id} className="border-b border-border-subtle hover:bg-surface-2/50">
-                <td className="py-3 pr-4">{u.email}</td>
-                <td className="py-3 pr-4">{u.displayName}</td>
-                <td className="py-3 pr-4">
-                  <Badge tone={
-                    u.kycTier === 'Verified' ? 'success' : u.kycTier === 'Enhanced' ? 'warning' : 'neutral'
-                  }>
-                    {u.kycTier}
-                  </Badge>
-                </td>
-                <td className="py-3 pr-4">{u.country}</td>
-                <td className="py-3 pr-4">{u.joined}</td>
-                <td className="py-3 text-right">
-                  <Badge tone={u.status === 'Active' ? 'success' : 'danger'}>
-                    {u.status}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
-          )}
+          {tableRows}
         </tbody>
       </Table>
 

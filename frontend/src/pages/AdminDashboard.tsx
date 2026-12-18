@@ -1,8 +1,8 @@
 /** Admin dashboard: operational metrics shown as metric cards. */
 import { useEffect, useState } from 'react'
-import { Link, UseNav } from 'react-router-dom'
-import { Card, StatCard, Badge } from '../components/ui'
-import { IconShield, IconBolt, IconClock, IconCalendar, IconShield as IconShield2, IconWallet } from '../components/icons'
+import { Link } from 'react-router-dom'
+import { StatCard, Badge } from '../components/ui'
+import { IconShield, IconBolt, IconClock, IconShield as IconShield2, IconWallet } from '../components/icons'
 
 type MetricCard = {
   label: string
@@ -28,7 +28,7 @@ const mockMetrics = {
 /** AdminDashboard – a lightweight page that mimics the Django admin
  *  dashboard metric grid. */
 export function AdminDashboardPage() {
-  const [metrics, setMetrics] = useState(mockMetrics)
+  const [metrics] = useState(mockMetrics)
 
   // In a real deployment you would fetch JSON from the backend, e.g.:
   // fetch('/api/v1/dashboard-metrics/').then(r => r.json()).then(setMetrics)
